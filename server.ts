@@ -50,10 +50,13 @@ import {
   isAiStudioOrigin,
   isLocalOrInternalOrigin,
   isPublicDeployableUrl,
+  mutateJsDelivrEntryUrl,
   normalizeEntryPath,
   normalizeGitRef,
   normalizeGithubRepoInput,
+  normalizeIssuedUrlKey,
   type CloakPresetKey,
+  type LinkParamSchemaKey,
   type VerifiedBotMirror,
 } from './src/utils/linkGenerator';
 import {
@@ -2183,6 +2186,8 @@ async function startServer() {
     faviconUrl: string;
     hostOrigin?: string;
     nonce?: string;
+    schemaKey?: LinkParamSchemaKey;
+    variantTag?: string;
     createdAt: string;
   }
 
@@ -2283,20 +2288,26 @@ async function startServer() {
     expiresAt: number;
     mirrors: VerifiedBotMirror[];
     liveUrls: string[];
+    commitRefs: string[];
   } | null = null;
 
   async function probeRealPublicMirrorsBot(options?: {
     ownerRepo?: string;
     ref?: string;
     extraUrls?: string[];
+    blockedHosts?: string[];
   }): Promise<{
     mirrors: VerifiedBotMirror[];
     liveUrls: string[];
+    commitRefs: string[];
   }> {
     const repo =
       normalizeGithubRepoInput(options?.ownerRepo || DEFAULT_GITHUB_REPO) ||
       DEFAULT_GITHUB_REPO;
     const ref = normalizeGitRef(options?.ref || 'main');
+    const blockedSet = new Set(
+      (options?.blockedHosts || []).map((h) => h.trim().toLowerCase()).filter(Boolean),
+    );
 
     const candidateMap = new Map<string, VerifiedBotMirror['kind']>();
     const classifyKind = (urlStr: string, fallback: VerifiedBotMirror['kind']): VerifiedBotMirror['kind'] => {
@@ -2308,6 +2319,12 @@ async function startServer() {
     const addCandidate = (rawUrl: string, kind: VerifiedBotMirror['kind']) => {
       const clean = rawUrl.trim();
       if (!isPublicDeployableUrl(clean)) return;
+      try {
+        const host = new URL(clean).hostname.toLowerCase();
+        if (blockedSet.has(host)) return;
+      } catch {
+        // ignore
+      }
       if (!candidateMap.has(clean)) candidateMap.set(clean, classifyKind(clean, kind));
     };
 
@@ -2328,49 +2345,92 @@ async function startServer() {
     } else {
       for (const mirror of JSDELIVR_CDN_HOSTS) {
         addCandidate(`https://${mirror}/gh/${repo}@${ref}/${DEFAULT_ENTRY_PATH}`, 'cdn');
+        addCandidate(`https://${mirror}/gh/${repo}/${DEFAULT_ENTRY_PATH}`, 'cdn');
       }
       addCandidate(`https://cdn.statically.io/gh/${repo}/${ref}/${DEFAULT_ENTRY_PATH}`, 'cdn');
       const pagesUrl = deriveGithubPagesUrl(repo);
       if (pagesUrl) addCandidate(pagesUrl, 'pages');
     }
 
-    // Discover repo forks & any live deployments via GitHub API
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3500);
-      const forksRes = await fetch(
-        `https://api.github.com/repos/${repo}/forks?sort=newest&per_page=10`,
-        {
-          signal: ctrl.signal,
-          headers: {
-            'User-Agent': BROWSER_USER_AGENT,
-            Accept: 'application/vnd.github+json',
-          },
-        },
-      );
-      clearTimeout(timer);
-      if (forksRes.ok) {
-        const forks = (await forksRes.json()) as Array<{
-          full_name?: string;
-          default_branch?: string;
-          has_pages?: boolean;
-        }>;
-        for (const f of forks) {
-          if (!f.full_name) continue;
-          const branch = f.default_branch || 'main';
-          if (f.has_pages) {
-            const pUrl = deriveGithubPagesUrl(f.full_name);
-            if (pUrl) addCandidate(pUrl, 'pages');
-          }
-          addCandidate(
-            `https://cdn.jsdelivr.net/gh/${f.full_name}@${branch}/${DEFAULT_ENTRY_PATH}`,
-            'fork',
+    const discoveredCommitRefs: string[] = [];
+
+    // Discover recent commits & active GitHub forks in parallel
+    await Promise.all([
+      (async () => {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3500);
+          const commitsRes = await fetch(
+            `https://api.github.com/repos/${repo}/commits?sha=${encodeURIComponent(ref)}&per_page=5`,
+            {
+              signal: ctrl.signal,
+              headers: {
+                'User-Agent': BROWSER_USER_AGENT,
+                Accept: 'application/vnd.github+json',
+              },
+            },
           );
+          clearTimeout(timer);
+          if (commitsRes.ok) {
+            const commits = (await commitsRes.json()) as Array<{ sha?: string }>;
+            for (const c of commits) {
+              if (c?.sha && /^[a-f0-9]{8,40}$/i.test(c.sha)) {
+                const shortSha = c.sha.slice(0, 8);
+                if (!discoveredCommitRefs.includes(shortSha)) {
+                  discoveredCommitRefs.push(shortSha);
+                }
+              }
+            }
+            if (discoveredCommitRefs[0]) {
+              addCandidate(
+                `https://cdn.jsdelivr.net/gh/${repo}@${discoveredCommitRefs[0]}/${DEFAULT_ENTRY_PATH}`,
+                'cdn',
+              );
+            }
+          }
+        } catch {
+          // ignore GitHub rate limits
         }
-      }
-    } catch {
-      // ignore GitHub rate limits
-    }
+      })(),
+      (async () => {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3500);
+          const forksRes = await fetch(
+            `https://api.github.com/repos/${repo}/forks?sort=newest&per_page=10`,
+            {
+              signal: ctrl.signal,
+              headers: {
+                'User-Agent': BROWSER_USER_AGENT,
+                Accept: 'application/vnd.github+json',
+              },
+            },
+          );
+          clearTimeout(timer);
+          if (forksRes.ok) {
+            const forks = (await forksRes.json()) as Array<{
+              full_name?: string;
+              default_branch?: string;
+              has_pages?: boolean;
+            }>;
+            for (const f of forks) {
+              if (!f.full_name) continue;
+              const branch = f.default_branch || 'main';
+              if (f.has_pages) {
+                const pUrl = deriveGithubPagesUrl(f.full_name);
+                if (pUrl) addCandidate(pUrl, 'pages');
+              }
+              addCandidate(
+                `https://cdn.jsdelivr.net/gh/${f.full_name}@${branch}/${DEFAULT_ENTRY_PATH}`,
+                'fork',
+              );
+            }
+          }
+        } catch {
+          // ignore GitHub rate limits
+        }
+      })(),
+    ]);
 
     const probes = await Promise.all(
       Array.from(candidateMap.entries())
@@ -2434,16 +2494,18 @@ async function startServer() {
       repo === DEFAULT_GITHUB_REPO &&
       ref === 'main' &&
       (!options?.extraUrls || options.extraUrls.length === 0) &&
+      blockedSet.size === 0 &&
       liveUrls.length > 0
     ) {
       botMirrorCache = {
         expiresAt: Date.now() + 5 * 60 * 1000,
         mirrors: sorted,
         liveUrls,
+        commitRefs: discoveredCommitRefs,
       };
     }
 
-    return { mirrors: sorted, liveUrls };
+    return { mirrors: sorted, liveUrls, commitRefs: discoveredCommitRefs };
   }
 
   const isStaticBundleHost = (hostOrUrl: string): boolean => {
@@ -2489,6 +2551,7 @@ async function startServer() {
         cloakTitle: item.cloakTitle,
         slug: item.slug,
         nonce: item.nonce,
+        schemaKey: item.schemaKey,
       });
       return {
         ...item,
@@ -2569,15 +2632,20 @@ async function startServer() {
       ownerRepo?: string;
       ref?: string;
       extraUrls?: unknown;
+      blockedHosts?: unknown;
     };
     const extraUrls = Array.isArray(body.extraUrls)
       ? body.extraUrls.filter((u): u is string => typeof u === 'string').slice(0, 12)
+      : [];
+    const blockedHosts = Array.isArray(body.blockedHosts)
+      ? body.blockedHosts.filter((h): h is string => typeof h === 'string').slice(0, 50)
       : [];
 
     const scan = await probeRealPublicMirrorsBot({
       ownerRepo: body.ownerRepo,
       ref: body.ref,
       extraUrls,
+      blockedHosts,
     });
 
     res.json({
@@ -2586,6 +2654,7 @@ async function startServer() {
       liveCount: scan.liveUrls.length,
       mirrors: scan.mirrors,
       liveUrls: scan.liveUrls,
+      commitRefs: scan.commitRefs,
     });
   });
 
@@ -2597,16 +2666,35 @@ async function startServer() {
       cloakTitle?: string;
       count?: number;
       customDomains?: string[];
+      excludeUrls?: string[];
+      blockedHosts?: string[];
+      verifiedCommitRefs?: string[];
     };
 
     const reqOrigin = resolvePublicOrigin(req);
     const appUrl = getConfiguredAppUrl();
     const publicShareUrl = derivePublicShareUrl(appUrl);
-    const count = Math.max(1, Math.min(25, Math.floor(Number(body.count) || 5)));
+    const count = Math.max(1, Math.min(100, Math.floor(Number(body.count) || 5)));
+
+    const blockedSet = new Set(
+      (Array.isArray(body.blockedHosts) ? body.blockedHosts : [])
+        .map((h) => (typeof h === 'string' ? h.trim().toLowerCase() : ''))
+        .filter(Boolean),
+    );
 
     const candidateOrigins = filterRealPublicHosts(
       Array.isArray(body.customDomains) ? body.customDomains : [],
-    );
+    ).filter((u) => {
+      try {
+        return !blockedSet.has(new URL(u).hostname.toLowerCase());
+      } catch {
+        return true;
+      }
+    });
+
+    let commitRefs = Array.isArray(body.verifiedCommitRefs)
+      ? body.verifiedCommitRefs.filter((r): r is string => typeof r === 'string')
+      : [];
 
     if (candidateOrigins.length === 0) {
       if (publicShareUrl && !isAiStudioOrigin(publicShareUrl)) {
@@ -2617,7 +2705,16 @@ async function startServer() {
         if (!botMirrorCache || botMirrorCache.expiresAt <= Date.now()) {
           await probeRealPublicMirrorsBot().catch(() => null);
         }
-        const liveBotHosts = botMirrorCache?.liveUrls || [];
+        const liveBotHosts = (botMirrorCache?.liveUrls || []).filter((u) => {
+          try {
+            return !blockedSet.has(new URL(u).hostname.toLowerCase());
+          } catch {
+            return true;
+          }
+        });
+        if (commitRefs.length === 0 && botMirrorCache?.commitRefs?.length) {
+          commitRefs = botMirrorCache.commitRefs;
+        }
         if (liveBotHosts.length > 0) {
           candidateOrigins.push(...liveBotHosts);
         } else {
@@ -2648,12 +2745,29 @@ async function startServer() {
       targetUrl = withProto;
     }
 
+    const SERVER_PARAM_SCHEMAS: LinkParamSchemaKey[] = [
+      'drive_share',
+      'docs_edit',
+      'canvas_module',
+      'classroom_work',
+      'hash_clean',
+      'classic',
+    ];
+
     const newlyMinted: ReturnType<typeof formatMintedRecord>[] = [];
     const seenUrls = new Set<string>(
       Array.from(mintedLinks.values()).map((item) =>
-        formatMintedRecord(item, reqOrigin, publicShareUrl).url,
+        normalizeIssuedUrlKey(formatMintedRecord(item, reqOrigin, publicShareUrl).url),
       ),
     );
+    if (Array.isArray(body.excludeUrls)) {
+      for (const prevUrl of body.excludeUrls) {
+        if (typeof prevUrl === 'string') {
+          const norm = normalizeIssuedUrlKey(prevUrl);
+          if (norm) seenUrls.add(norm);
+        }
+      }
+    }
 
     for (let i = 0; i < count; i++) {
       serverMintSeq = (serverMintSeq + 1) % 1_000_000_000;
@@ -2661,8 +2775,14 @@ async function startServer() {
         CLOAK_ROUTE_PREFIXES[serverMintSeq % CLOAK_ROUTE_PREFIXES.length];
       const prefix =
         template.slugPrefixes[serverMintSeq % template.slugPrefixes.length];
-      const chosenOrigin =
+      const rawOrigin =
         candidateOrigins[serverMintSeq % candidateOrigins.length];
+      const mutated = isStaticBundleHost(rawOrigin)
+        ? mutateJsDelivrEntryUrl(rawOrigin, serverMintSeq, commitRefs)
+        : { url: rawOrigin, variantTag: rawOrigin };
+      const chosenOrigin = mutated.url;
+      const schemaKey =
+        SERVER_PARAM_SCHEMAS[serverMintSeq % SERVER_PARAM_SCHEMAS.length];
 
       let nonce = crypto.randomBytes(6).toString('hex');
       let slug = `${prefix}-${nonce.slice(0, 8)}`;
@@ -2676,16 +2796,34 @@ async function startServer() {
         faviconUrl: template.faviconUrl,
         hostOrigin: chosenOrigin,
         nonce,
+        schemaKey,
+        variantTag: mutated.variantTag,
         createdAt: new Date().toISOString(),
       };
       let formatted = formatMintedRecord(record, reqOrigin, publicShareUrl, chosenOrigin);
-      while (seenUrls.has(formatted.url) || mintedLinks.has(slug)) {
+      let retries = 0;
+      while ((seenUrls.has(normalizeIssuedUrlKey(formatted.url)) || mintedLinks.has(slug)) && retries < 24) {
+        retries++;
         nonce = crypto.randomBytes(7).toString('hex');
         slug = `${prefix}-${nonce.slice(0, 9)}`;
-        record = { ...record, slug, nonce };
-        formatted = formatMintedRecord(record, reqOrigin, publicShareUrl, chosenOrigin);
+        const retryOrigin =
+          candidateOrigins[(serverMintSeq + retries) % candidateOrigins.length];
+        const retryMutated = isStaticBundleHost(retryOrigin)
+          ? mutateJsDelivrEntryUrl(retryOrigin, serverMintSeq + retries, commitRefs)
+          : { url: retryOrigin, variantTag: retryOrigin };
+        const retrySchema =
+          SERVER_PARAM_SCHEMAS[(serverMintSeq + retries) % SERVER_PARAM_SCHEMAS.length];
+        record = {
+          ...record,
+          slug,
+          nonce,
+          hostOrigin: retryMutated.url,
+          schemaKey: retrySchema,
+          variantTag: retryMutated.variantTag,
+        };
+        formatted = formatMintedRecord(record, reqOrigin, publicShareUrl, retryMutated.url);
       }
-      seenUrls.add(formatted.url);
+      seenUrls.add(normalizeIssuedUrlKey(formatted.url));
       mintedLinks.set(slug, record);
       newlyMinted.push(formatted);
     }
@@ -2693,6 +2831,7 @@ async function startServer() {
     persistMintedLinks();
     const allLinks = Array.from(mintedLinks.values())
       .reverse()
+      .slice(0, 200)
       .map((item, idx) =>
         formatMintedRecord(
           item,
@@ -2701,7 +2840,7 @@ async function startServer() {
           item.hostOrigin || candidateOrigins[idx % candidateOrigins.length],
         ),
       );
-    res.json({ ok: true, minted: newlyMinted, links: allLinks });
+    res.json({ ok: true, minted: newlyMinted, newlyMinted, links: allLinks });
   });
 
   app.delete('/api/linkgen/:slug', (req, res) => {

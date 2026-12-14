@@ -95,7 +95,7 @@ import {
   getPinnedCatalogGames,
   type CatalogGame,
 } from './utils/gamesCatalog';
-import { decodeMintedLinkToken } from './utils/linkGenerator';
+import { extractMintedLinkParams } from './utils/linkGenerator';
 import {
   APPS_CATALOG,
   DEFAULT_SETTINGS,
@@ -349,23 +349,24 @@ function LuxPortalShell() {
     return () => mq.removeEventListener('change', handleMediaChange);
   }, [theme]);
 
-  // Handle cloaked minted link query parameters (?d=, ?go=, ?cloak=, ?tab=)
+  // Handle cloaked minted link query/hash parameters (?d=, ?payload=, ?token=, ?ctx=, ?state=, #d=, ?go=, ?cloak=, ?tab=)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const safeHref = resolveSafePortalHref('');
-      const searchStr =
-        window.location.search ||
-        (safeHref ? new URL(safeHref).search : '');
-      if (!searchStr || searchStr === '?') return;
+      const hasNativeQueryOrHash = Boolean(
+        (window.location.search && window.location.search !== '?') ||
+          (window.location.hash && window.location.hash !== '#'),
+      );
+      const rawSourceHref = hasNativeQueryOrHash
+        ? window.location.href
+        : safeHref || window.location.href;
+      if (!rawSourceHref) return;
 
-      const params = new URLSearchParams(searchStr);
-      const tokenParam = params.get('d');
-      const goParam = params.get('go');
-      const cloakParam = params.get('cloak');
-      const tabParam = params.get('tab');
+      const { tokenParam, goParam, cloakParam, tabParam, decodedToken } =
+        extractMintedLinkParams(rawSourceHref);
+      if (!tokenParam && !goParam && !cloakParam && !tabParam) return;
 
-      const decodedToken = tokenParam ? decodeMintedLinkToken(tokenParam) : null;
       const requestedCloak = decodedToken?.c || cloakParam;
       if (requestedCloak && requestedCloak in TAB_CLOAK_META) {
         setSettings((prev) => ({
@@ -415,9 +416,9 @@ function LuxPortalShell() {
         /^https?:$/i.test(window.location.protocol)
       ) {
         const cleanUrl = new URL(window.location.href);
-        cleanUrl.searchParams.delete('d');
-        cleanUrl.searchParams.delete('go');
-        cleanUrl.searchParams.delete('id');
+        for (const k of ['d', 'payload', 'token', 'ctx', 'state', 'go', 'id', 'file', 'doc', 'course', 'assignment', 'r', 'v', 'cb']) {
+          cleanUrl.searchParams.delete(k);
+        }
         window.history.replaceState({}, '', cleanUrl.toString());
       }
     } catch {

@@ -5,14 +5,12 @@ import {
   Clapperboard,
   Command,
   Disc3,
-  Film,
   Gamepad2,
   Globe,
   MessageSquare,
   Monitor,
   Play,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { CatalogGame } from '../utils/gamesCatalog';
@@ -55,7 +53,6 @@ export function HomeView({
   onOpenGames,
   onNavigateTab,
   onOpenCommandPalette,
-  onOpenPromo,
 }: HomeViewProps) {
   const { currentTrack, activeRelease, isPlaying } = useMusicPlayer();
   const [query, setQuery] = useState('');
@@ -441,116 +438,6 @@ export function HomeView({
             </div>
           </button>
         )}
-      </div>
-
-      {/* Asymmetric Portal Spotlight & 60 FPS Motion Promo Showcase */}
-      <div className="relative z-10 w-full max-w-[940px] mt-6 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
-        {/* Featured Motion Promo Showcase (7 cols) */}
-        <div className="md:col-span-7 lux-tactile-deck rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 overflow-hidden">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-            <div className="sm:col-span-7 min-w-0 flex flex-col gap-1.5">
-              <div className="flex items-center gap-2 text-[10.5px] font-mono-tabular uppercase tracking-[0.14em] lux-accent-text font-semibold">
-                <Film className="w-3.5 h-3.5 shrink-0" />
-                <span>60 FPS Motion Showreel</span>
-              </div>
-              <h2 className="text-lg sm:text-[19px] font-bold tracking-tight text-[var(--lux-text)] leading-snug text-balance">
-                Watch Lux Unblocker in Action
-              </h2>
-              <p className="text-xs text-[var(--lux-muted)] leading-relaxed">
-                Automated bot tour at 60 fps with cursor-lock slow-mo suspense and the 2:30 bass-boosted drop across Cinema, Arcade, and Music Dome.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={onOpenPromo}
-              aria-label="Play 60 FPS Promo Showreel"
-              className="sm:col-span-5 group relative aspect-video w-full rounded-xl overflow-hidden border border-[var(--lux-border-strong)] bg-gradient-to-br from-[#1b0f35] via-[#090612] to-[#040308] shadow-lg cursor-pointer"
-            >
-              <video
-                src="/assets/lux_promo_60fps.mp4"
-                muted
-                autoPlay
-                loop
-                playsInline
-                preload="metadata"
-                className="w-full h-full object-cover block opacity-90 group-hover:opacity-100 group-hover:scale-[1.03] transition-all duration-300"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
-              />
-              <span className="absolute inset-0 flex items-center justify-center">
-                <span className="w-9 h-9 rounded-full bg-white/95 text-[#090612] shadow-[0_8px_24px_rgba(168,85,247,0.6)] flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                </span>
-              </span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[var(--lux-border)]">
-            <span className="font-mono-tabular text-[11px] text-[var(--lux-muted)]">
-              1280×720 · 60 FPS · Bass-Boosted Edit
-            </span>
-            <div className="flex items-center gap-2">
-              {onOpenPromo && (
-                <button
-                  type="button"
-                  onClick={onOpenPromo}
-                  className="lux-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Watch Promo Reel</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Stack: Cinema + Arcade Highlights (5 cols) */}
-        <div className="md:col-span-5 flex flex-col justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('movies')}
-            className="lux-surface-interactive flex-1 rounded-2xl p-4 text-left flex items-center justify-between gap-3 cursor-pointer group"
-          >
-            <div className="min-w-0 flex flex-col gap-1">
-              <span className="text-[10.5px] font-mono-tabular uppercase tracking-[0.12em] text-[#e50914] font-semibold">
-                Lux Cinema
-              </span>
-              <h3 className="text-sm font-bold text-[var(--lux-text)] truncate">
-                500,000+ Films &amp; Series
-              </h3>
-              <p className="text-xs text-[var(--lux-muted)] line-clamp-1">
-                Official trailers, 3D concave dome, and HD mirrors.
-              </p>
-            </div>
-            <span className="w-9 h-9 rounded-xl bg-[var(--lux-accent-soft)] text-[var(--lux-accent)] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <Clapperboard className="w-4 h-4" />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('games')}
-            className="lux-surface-interactive flex-1 rounded-2xl p-4 text-left flex items-center justify-between gap-3 cursor-pointer group"
-          >
-            <div className="min-w-0 flex flex-col gap-1">
-              <span className="text-[10.5px] font-mono-tabular uppercase tracking-[0.12em] lux-accent-text font-semibold">
-                Arcade &amp; Windows VM
-              </span>
-              <h3 className="text-sm font-bold text-[var(--lux-text)] truncate">
-                {gamesCount.toLocaleString()}+ Playable Titles
-              </h3>
-              <p className="text-xs text-[var(--lux-muted)] line-clamp-1">
-                GTA III WebAssembly port, retro consoles &amp; x86 VM.
-              </p>
-            </div>
-            <span className="w-9 h-9 rounded-xl bg-[var(--lux-accent-soft)] text-[var(--lux-accent)] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <Sparkles className="w-4 h-4" />
-            </span>
-          </button>
-        </div>
       </div>
 
       {/* Subtle Unboxed Time & Catalog Counter */}

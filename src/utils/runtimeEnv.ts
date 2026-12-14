@@ -2,7 +2,7 @@
  * Runtime environment detection for dual-mode (Express backend vs. GitHub Pages / jsDelivr SVG static host).
  */
 
-const DEFAULT_FALLBACK_PORTAL_BASE = 'https://lunorrr.github.io/LUXXXV678';
+const DEFAULT_FALLBACK_PORTAL_BASE = 'https://lunorrr.github.io/LUXXV1';
 
 let cachedBackendState: boolean | null = null;
 let cachedBackendFailedAt = 0;
@@ -197,4 +197,48 @@ export function extractRemoteGatewayOrigin(rawUrl?: string | null): string {
     return '';
   }
 }
+
+/**
+ * Resolves static /assets/... URLs so audio/video assets still load cleanly
+ * inside standalone CDN SVG bundles (where window.location is about:srcdoc).
+ */
+export function resolveStaticAssetUrl(assetPath: string): string {
+  const clean = (assetPath || '').trim();
+  if (!clean) return '';
+  if (/^(?:https?:|blob:|data:)/i.test(clean)) return clean;
+
+  const normalizedRel = clean.replace(/^\/+/, '');
+  if (!isKnownStaticHostname()) {
+    return `/${normalizedRel}`;
+  }
+
+  const hostHref =
+    typeof window !== 'undefined'
+      ? (window as { __LUX_HOST_HREF__?: string }).__LUX_HOST_HREF__ || ''
+      : '';
+
+  if (hostHref && /^https?:\/\//i.test(hostHref)) {
+    try {
+      const parsed = new URL(hostHref);
+      const basePath = parsed.pathname.replace(/\/+$/, '');
+      if (/\/public\/luxv2\.svg$/i.test(basePath)) {
+        return `${parsed.origin}${basePath.replace(/\/public\/luxv2\.svg$/i, '/public')}/${normalizedRel}`;
+      }
+      if (/\/luxv2\.svg$/i.test(basePath)) {
+        return `${parsed.origin}${basePath.replace(/\/luxv2\.svg$/i, '/public')}/${normalizedRel}`;
+      }
+      if (/\/index\.html$/i.test(basePath)) {
+        return `${parsed.origin}${basePath.replace(/\/index\.html$/i, '')}/${normalizedRel}`;
+      }
+      if (parsed.hostname.endsWith('.github.io')) {
+        return `${parsed.origin}${basePath}/${normalizedRel}`;
+      }
+    } catch {
+      // fall through to default CDN asset root
+    }
+  }
+
+  return `https://cdn.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/${normalizedRel}`;
+}
+
 

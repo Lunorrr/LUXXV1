@@ -10,6 +10,7 @@ import {
   deriveGithubPagesUrl,
   encodeMintedLinkToken,
   extractDeploymentIds,
+  extractMintedLinkParams,
   filterRealPublicHosts,
   generateGoogleMacroLinksBatch,
   generateGoogleMacroScriptCode,
@@ -17,23 +18,24 @@ import {
   isAiStudioOrigin,
   isPublicDeployableUrl,
   mintStaticLinksBatch,
+  mutateJsDelivrEntryUrl,
   normalizeGithubRepoInput,
   sortScannedCdnRecords,
 } from './linkGenerator';
 
 test('normalizeGithubRepoInput handles owner/repo and GitHub URLs cleanly', () => {
-  assert.equal(DEFAULT_GITHUB_REPO, 'Lunorrr/LUXXXV678');
-  assert.equal(normalizeGithubRepoInput('Lunorrr/LUXXXV678'), 'Lunorrr/LUXXXV678');
+  assert.equal(DEFAULT_GITHUB_REPO, 'Lunorrr/LUXXV1');
+  assert.equal(normalizeGithubRepoInput('Lunorrr/LUXXV1'), 'Lunorrr/LUXXV1');
   assert.equal(
-    normalizeGithubRepoInput('https://github.com/Lunorrr/LUXXXV678.git'),
-    'Lunorrr/LUXXXV678',
+    normalizeGithubRepoInput('https://github.com/Lunorrr/LUXXV1.git'),
+    'Lunorrr/LUXXV1',
   );
   assert.equal(
     normalizeGithubRepoInput('github.com/my-org/lux-portal/tree/main'),
     'my-org/lux-portal',
   );
   assert.equal(normalizeGithubRepoInput('invalid-only'), null);
-  assert.equal(deriveGithubPagesUrl('Lunorrr/LUXXXV678'), 'https://lunorrr.github.io/LUXXXV678/');
+  assert.equal(deriveGithubPagesUrl('Lunorrr/LUXXV1'), 'https://lunorrr.github.io/LUXXV1/');
   assert.equal(deriveGithubPagesUrl('Lunorrr/Lunorrr.github.io'), 'https://lunorrr.github.io/');
 });
 
@@ -273,7 +275,98 @@ test('AI Studio and local preview URLs are rejected and mintStaticLinksBatch fal
     for (const link of batch.links) {
       assert.equal(isAiStudioOrigin(link.url), false);
       assert.ok(link.url.includes('jsdelivr.net'));
-      assert.ok(link.url.includes('?id='));
+      assert.ok(
+        link.url.includes('?id=') ||
+          link.url.includes('?file=') ||
+          link.url.includes('?doc=') ||
+          link.url.includes('?course=') ||
+          link.url.includes('?assignment='),
+      );
+    }
+  }
+});
+
+test('extractMintedLinkParams decodes all 6 mutated query and hash schemas faithfully', () => {
+  const schemas = ['classic', 'drive_share', 'docs_edit', 'canvas_module', 'classroom_work', 'hash_clean'] as const;
+  for (const schemaKey of schemas) {
+    const mintedUrl = buildStaticMintedUrl({
+      baseHostUrl: 'https://fastly.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+      targetMode: 'site',
+      targetUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ',
+      cloakPreset: 'docs',
+      cloakTitle: 'Untitled document - Google Docs',
+      slug: `docs-notes-${schemaKey}`,
+      nonce: 'abc12345',
+      schemaKey,
+    });
+    const extracted = extractMintedLinkParams(mintedUrl);
+    assert.ok(extracted.tokenParam, `missing tokenParam for ${schemaKey}`);
+    assert.equal(extracted.decodedToken?.c, 'docs');
+    assert.equal(extracted.decodedToken?.t, 'https://youtube.com/watch?v=dQw4w9WgXcQ');
+  }
+
+  const rawHashToken = encodeMintedLinkToken({ c: 'khan', t: 'https://discord.com/app' });
+  const rawHashParsed = extractMintedLinkParams(
+    `https://gcore.jsdelivr.net/gh/Lunorrr/LUXXV1/luxv2.svg#${rawHashToken}`,
+  );
+  assert.equal(rawHashParsed.decodedToken?.c, 'khan');
+  assert.equal(rawHashParsed.decodedToken?.t, 'https://discord.com/app');
+});
+
+test('mutateJsDelivrEntryUrl rotates valid refs/paths and mintStaticLinksBatch scales to 100 while skipping blockedHosts & excludeUrls', () => {
+  const mutatedRoot = mutateJsDelivrEntryUrl(
+    'https://cdn.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+    3,
+    ['468269a0'],
+  );
+  assert.equal(mutatedRoot.url, 'https://cdn.jsdelivr.net/gh/Lunorrr/LUXXV1/luxv2.svg');
+
+  const mutatedSha = mutateJsDelivrEntryUrl(
+    'https://cdn.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+    6,
+    ['468269a0'],
+  );
+  assert.equal(mutatedSha.url, 'https://cdn.jsdelivr.net/gh/Lunorrr/LUXXV1@468269a0/public/luxv2.svg');
+
+  const batch100 = mintStaticLinksBatch({
+    targetType: 'portal',
+    targetUrl: '',
+    cloakPreset: 'drive',
+    count: 100,
+    hostUrls: [
+      'https://cdn.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+      'https://fastly.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+      'https://gcore.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+      'https://testingcf.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+      'https://quantil.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg',
+    ],
+    blockedHosts: ['cdn.jsdelivr.net'],
+    verifiedCommitRefs: ['468269a0'],
+  });
+  assert.equal(batch100.ok, true);
+  if (batch100.ok) {
+    assert.equal(batch100.links.length, 100);
+    const urls = new Set(batch100.links.map((l) => l.url));
+    assert.equal(urls.size, 100);
+    for (const l of batch100.links) {
+      assert.equal(new URL(l.url).hostname, new URL(l.url).hostname);
+      assert.notEqual(new URL(l.url).hostname, 'cdn.jsdelivr.net');
+      assert.ok(extractMintedLinkParams(l.url).decodedToken);
+    }
+
+    const secondBatch = mintStaticLinksBatch({
+      targetType: 'portal',
+      targetUrl: '',
+      cloakPreset: 'drive',
+      count: 25,
+      hostUrls: ['https://fastly.jsdelivr.net/gh/Lunorrr/LUXXV1@main/public/luxv2.svg'],
+      excludeUrls: batch100.links.map((l) => l.url),
+    });
+    assert.equal(secondBatch.ok, true);
+    if (secondBatch.ok) {
+      for (const l of secondBatch.links) {
+        assert.equal(urls.has(l.url), false);
+      }
     }
   }
 });

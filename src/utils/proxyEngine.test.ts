@@ -140,8 +140,8 @@ test('classifyTargetLaunchability flags heavy WebSocket/DRM apps and static gith
   assert.equal(isStaticGithubPagesHost('cdn.jsdelivr.net'), true);
   assert.equal(isStaticGithubPagesHost('localhost'), false);
   assert.equal(isKnownStaticHostname('fastly.jsdelivr.net'), true);
-  assert.equal(resolveSafePortalOrigin(), 'https://lunorrr.github.io/LUXXXV678');
-  assert.equal(resolveSafePortalHref(), 'https://lunorrr.github.io/LUXXXV678/');
+  assert.equal(resolveSafePortalOrigin(), 'https://lunorrr.github.io/LUXXV1');
+  assert.equal(resolveSafePortalHref(), 'https://lunorrr.github.io/LUXXV1/');
   assert.equal(formatHealthStateLabel('connected'), 'Connected');
   assert.equal(formatHealthStateLabel('fast'), 'Connected');
   assert.equal(formatHealthStateLabel('slow'), 'Slow');

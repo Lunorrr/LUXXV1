@@ -47,6 +47,14 @@ export interface GeneratedMacroLink {
   url: string;
 }
 
+export type LinkParamSchemaKey =
+  | 'classic'
+  | 'drive_share'
+  | 'docs_edit'
+  | 'canvas_module'
+  | 'classroom_work'
+  | 'hash_clean';
+
 export interface MintedLiveLinkRecord {
   routePrefix?: string;
   routePath?: string;
@@ -63,6 +71,23 @@ export interface MintedLiveLinkRecord {
   status: number;
   ok: boolean;
   staticMode?: boolean;
+  sent?: boolean;
+  sentAt?: string;
+  sentCount?: number;
+  schemaKey?: LinkParamSchemaKey;
+  variantTag?: string;
+}
+
+export interface IssuedLinkLedgerEntry {
+  url: string;
+  normalizedKey: string;
+  slug: string;
+  host: string;
+  targetUrl: string;
+  cloakTitle: string;
+  schemaKey?: LinkParamSchemaKey;
+  issuedAt: string;
+  sentCount: number;
 }
 
 export interface ScannedCdnRecord {
@@ -93,9 +118,9 @@ export interface MintedLinkTokenPayload {
   l?: string;
 }
 
-export const DEFAULT_GITHUB_REPO = 'Lunorrr/LUXXXV678';
+export const DEFAULT_GITHUB_REPO = 'Lunorrr/LUXXV1';
 export const DEFAULT_ENTRY_PATH = 'public/luxv2.svg';
-export const DEFAULT_GITHUB_PAGES_URL = 'https://lunorrr.github.io/LUXXXV678/';
+export const DEFAULT_GITHUB_PAGES_URL = 'https://lunorrr.github.io/LUXXV1/';
 export const DEFAULT_JSDELIVR_SVG_URL = `https://cdn.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/${DEFAULT_ENTRY_PATH}`;
 
 export const DEFAULT_BOT_MIRROR_CANDIDATES = [
@@ -105,6 +130,8 @@ export const DEFAULT_BOT_MIRROR_CANDIDATES = [
   `https://testingcf.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/public/luxv2.svg`,
   `https://quantil.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/public/luxv2.svg`,
   `https://cdn.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/luxv2.svg`,
+  `https://fastly.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}/public/luxv2.svg`,
+  `https://gcore.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@HEAD/public/luxv2.svg`,
   `https://cdn.statically.io/gh/${DEFAULT_GITHUB_REPO}/main/public/luxv2.svg`,
   `https://cdn.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/index.html`,
   DEFAULT_GITHUB_PAGES_URL,
@@ -338,6 +365,81 @@ export function decodeMintedLinkToken(token: string): MintedLinkTokenPayload | n
   }
 }
 
+export interface ExtractedMintedLinkParams {
+  tokenParam: string | null;
+  goParam: string | null;
+  cloakParam: string | null;
+  tabParam: string | null;
+  decodedToken: MintedLinkTokenPayload | null;
+}
+
+const MUTATED_TOKEN_PARAM_KEYS = ['d', 'payload', 'token', 'ctx', 'state'] as const;
+
+export function extractMintedLinkParams(hrefOrSearch: string): ExtractedMintedLinkParams {
+  const raw = (hrefOrSearch || '').trim();
+  if (!raw) {
+    return {
+      tokenParam: null,
+      goParam: null,
+      cloakParam: null,
+      tabParam: null,
+      decodedToken: null,
+    };
+  }
+
+  let searchStr = '';
+  let hashStr = '';
+  try {
+    const parsed = /^https?:\/\//i.test(raw)
+      ? new URL(raw)
+      : new URL(raw.startsWith('?') || raw.startsWith('#') ? `https://lux.local/${raw}` : `https://lux.local/?${raw}`);
+    searchStr = parsed.search || '';
+    hashStr = parsed.hash || '';
+  } catch {
+    const [beforeHash, afterHash = ''] = raw.split('#');
+    const qIdx = beforeHash.indexOf('?');
+    searchStr = qIdx >= 0 ? beforeHash.slice(qIdx) : beforeHash.startsWith('?') ? beforeHash : '';
+    hashStr = afterHash ? `#${afterHash}` : '';
+  }
+
+  const searchParams = new URLSearchParams(searchStr);
+  const cleanHash = hashStr.replace(/^#/, '');
+  const hashParams = cleanHash.includes('=')
+    ? new URLSearchParams(cleanHash)
+    : new URLSearchParams();
+
+  let tokenParam: string | null = null;
+  let decodedToken: MintedLinkTokenPayload | null = null;
+
+  for (const key of MUTATED_TOKEN_PARAM_KEYS) {
+    const candidate = searchParams.get(key) || hashParams.get(key);
+    if (candidate) {
+      const parsed = decodeMintedLinkToken(candidate);
+      if (parsed) {
+        tokenParam = candidate;
+        decodedToken = parsed;
+        break;
+      }
+    }
+  }
+
+  if (!decodedToken && cleanHash && !cleanHash.includes('=')) {
+    const directHashToken = decodeMintedLinkToken(cleanHash);
+    if (directHashToken) {
+      tokenParam = cleanHash;
+      decodedToken = directHashToken;
+    }
+  }
+
+  return {
+    tokenParam,
+    goParam: searchParams.get('go') || hashParams.get('go'),
+    cloakParam: searchParams.get('cloak') || hashParams.get('cloak'),
+    tabParam: searchParams.get('tab') || hashParams.get('tab'),
+    decodedToken,
+  };
+}
+
 export function normalizeGithubRepoInput(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -393,7 +495,7 @@ export function generateJsDelivrBatch(options: JsDelivrBatchOptions): {
 
   const primaryRef = normalizeGitRef(options.ref || 'main');
   const basePath = normalizeEntryPath(options.entryPath || DEFAULT_ENTRY_PATH);
-  const requestedCount = Math.max(1, Math.min(50, Math.floor(options.count ?? 15)));
+  const requestedCount = Math.max(1, Math.min(100, Math.floor(options.count ?? 15)));
 
   const candidatePaths: string[] = [basePath];
   if (options.includeDistAndPublic !== false) {
@@ -412,7 +514,7 @@ export function generateJsDelivrBatch(options: JsDelivrBatchOptions): {
   }
 
   const candidateRefs: string[] = [primaryRef];
-  for (const extraRef of ['main', 'master', 'latest']) {
+  for (const extraRef of ['main', 'HEAD', 'master', 'latest']) {
     if (!candidateRefs.includes(extraRef)) {
       candidateRefs.push(extraRef);
     }
@@ -423,17 +525,19 @@ export function generateJsDelivrBatch(options: JsDelivrBatchOptions): {
 
   const pushLink = (mirror: JsDelivrMirrorHost, ref: string, path: string, query = '') => {
     if (results.length >= requestedCount) return;
-    const baseUrl = `https://${mirror}/gh/${normalizedRepo}@${ref}/${path}`;
+    const baseUrl = ref
+      ? `https://${mirror}/gh/${normalizedRepo}@${ref}/${path}`
+      : `https://${mirror}/gh/${normalizedRepo}/${path}`;
     const url = query ? `${baseUrl}${query}` : baseUrl;
     if (seen.has(url)) return;
     seen.add(url);
     results.push({
       id: `cdn-${results.length + 1}`,
       mirror,
-      ref,
+      ref: ref || 'default',
       path,
       url,
-      purgeUrl: `https://purge.jsdelivr.net/gh/${normalizedRepo}@${ref}/${path}`,
+      purgeUrl: `https://purge.jsdelivr.net/gh/${normalizedRepo}@${ref || primaryRef}/${path}`,
     });
   };
 
@@ -447,6 +551,10 @@ export function generateJsDelivrBatch(options: JsDelivrBatchOptions): {
     }
   }
 
+  for (const mirror of JSDELIVR_CDN_HOSTS) {
+    pushLink(mirror, '', basePath);
+  }
+
   for (const r of candidateRefs) {
     for (const p of candidatePaths.slice(0, 3)) {
       for (const mirror of JSDELIVR_CDN_HOSTS) {
@@ -456,10 +564,12 @@ export function generateJsDelivrBatch(options: JsDelivrBatchOptions): {
   }
 
   if (options.includeCacheBusters !== false) {
+    const busterKeys = ['v', 'doc', 'asset', 'cb', 'ref'];
     let salt = 1;
-    while (results.length < requestedCount && salt <= 40) {
+    while (results.length < requestedCount && salt <= 120) {
       const mirror = JSDELIVR_CDN_HOSTS[(salt - 1) % JSDELIVR_CDN_HOSTS.length];
-      pushLink(mirror, primaryRef, basePath, `?v=lux${salt}`);
+      const key = busterKeys[(salt - 1) % busterKeys.length];
+      pushLink(mirror, primaryRef, basePath, `?${key}=lux${salt}`);
       salt++;
     }
   }
@@ -488,6 +598,194 @@ function generateUniqueEntropyToken(length = 8): string {
   return `${seqTag}${randHex}`.slice(0, Math.max(6, length));
 }
 
+export const ISSUED_LEDGER_STORAGE_KEY = 'lux_linkgen_issued_ledger_v1';
+export const BLOCKED_HOSTS_STORAGE_KEY = 'lux_linkgen_blocked_hosts_v1';
+
+export function normalizeIssuedUrlKey(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    parsed.hostname = parsed.hostname.toLowerCase();
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+export function readIssuedLinkLedger(): IssuedLinkLedgerEntry[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(ISSUED_LEDGER_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as IssuedLinkLedgerEntry[]).filter(
+      (entry) =>
+        entry &&
+        typeof entry.url === 'string' &&
+        typeof entry.normalizedKey === 'string' &&
+        !isAiStudioOrigin(entry.url) &&
+        !isLocalOrInternalOrigin(entry.url),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveIssuedLinkLedger(entries: IssuedLinkLedgerEntry[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(ISSUED_LEDGER_STORAGE_KEY, JSON.stringify(entries.slice(0, 5000)));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function clearIssuedLinkLedger(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(ISSUED_LEDGER_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function recordIssuedLinks(
+  currentLedger: IssuedLinkLedgerEntry[],
+  records: Array<
+    Pick<
+      MintedLiveLinkRecord,
+      'url' | 'slug' | 'targetUrl' | 'cloakTitle' | 'schemaKey' | 'createdAt'
+    >
+  >,
+  incrementSentCount = true,
+): IssuedLinkLedgerEntry[] {
+  const map = new Map<string, IssuedLinkLedgerEntry>();
+  for (const item of currentLedger) {
+    map.set(item.normalizedKey, item);
+  }
+  const nowIso = new Date().toISOString();
+  for (const rec of records) {
+    const key = normalizeIssuedUrlKey(rec.url);
+    if (!key || isAiStudioOrigin(rec.url) || isLocalOrInternalOrigin(rec.url)) continue;
+    let host = '';
+    try {
+      host = new URL(rec.url).hostname.toLowerCase();
+    } catch {
+      // ignore
+    }
+    const existing = map.get(key);
+    if (existing) {
+      map.set(key, {
+        ...existing,
+        issuedAt: nowIso,
+        sentCount: existing.sentCount + (incrementSentCount ? 1 : 0),
+      });
+    } else {
+      map.set(key, {
+        url: rec.url,
+        normalizedKey: key,
+        slug: rec.slug,
+        host,
+        targetUrl: rec.targetUrl || '',
+        cloakTitle: rec.cloakTitle || 'Portal',
+        schemaKey: rec.schemaKey,
+        issuedAt: rec.createdAt || nowIso,
+        sentCount: incrementSentCount ? 1 : 1,
+      });
+    }
+  }
+  const next = Array.from(map.values()).sort((a, b) =>
+    b.issuedAt.localeCompare(a.issuedAt),
+  );
+  saveIssuedLinkLedger(next);
+  return next;
+}
+
+export function readBlockedHosts(): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(BLOCKED_HOSTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => (typeof item === 'string' ? item.trim().toLowerCase() : ''))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function saveBlockedHosts(hosts: string[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const clean = Array.from(
+      new Set(hosts.map((h) => h.trim().toLowerCase()).filter(Boolean)),
+    );
+    localStorage.setItem(BLOCKED_HOSTS_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore
+  }
+}
+
+export function mutateJsDelivrEntryUrl(
+  baseHostUrl: string,
+  variantIndex: number,
+  verifiedCommitRefs: string[] = [],
+): { url: string; variantTag: string } {
+  const clean = baseHostUrl.trim();
+  try {
+    const parsed = new URL(clean);
+    const ghMatch = parsed.pathname.match(
+      /^\/gh\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:@([^/]+))?\/((?:public\/)?luxv2\.svg)$/i,
+    );
+    if (!ghMatch) {
+      return { url: clean, variantTag: parsed.hostname };
+    }
+
+    const ownerRepo = ghMatch[1];
+    const origRef = ghMatch[2] || 'main';
+    const pathVariants = ['public/luxv2.svg', 'luxv2.svg'];
+    const refVariants: string[] = [origRef, '', 'HEAD'];
+    for (const cRef of verifiedCommitRefs) {
+      const cleanRef = cRef.trim().replace(/^@+/, '');
+      if (cleanRef && !refVariants.includes(cleanRef)) {
+        refVariants.push(cleanRef);
+      }
+    }
+
+    const combos: Array<{ ref: string; path: string; tag: string }> = [];
+    for (const ref of refVariants) {
+      for (const path of pathVariants) {
+        const tag = `${ref || 'direct'}/${path === 'luxv2.svg' ? 'root' : 'pub'}`;
+        combos.push({ ref, path, tag });
+      }
+    }
+
+    const chosen = combos[Math.abs(variantIndex) % combos.length];
+    parsed.pathname = chosen.ref
+      ? `/gh/${ownerRepo}@${chosen.ref}/${chosen.path}`
+      : `/gh/${ownerRepo}/${chosen.path}`;
+    return {
+      url: parsed.toString(),
+      variantTag: `${parsed.hostname} · ${chosen.tag}`,
+    };
+  } catch {
+    return { url: clean, variantTag: 'custom' };
+  }
+}
+
+const ANTI_BLOCK_PARAM_SCHEMAS: LinkParamSchemaKey[] = [
+  'drive_share',
+  'docs_edit',
+  'canvas_module',
+  'classroom_work',
+  'hash_clean',
+  'classic',
+];
+
 export function buildStaticMintedUrl(options: {
   baseHostUrl: string;
   targetMode: 'portal' | 'site';
@@ -496,6 +794,8 @@ export function buildStaticMintedUrl(options: {
   cloakTitle?: string;
   slug: string;
   nonce?: string;
+  schemaKey?: LinkParamSchemaKey;
+  variantIndex?: number;
 }): string {
   const rawBase = options.baseHostUrl.trim() || DEFAULT_GITHUB_PAGES_URL;
   const withProto = /^https?:\/\//i.test(rawBase) ? rawBase : `https://${rawBase}`;
@@ -505,16 +805,62 @@ export function buildStaticMintedUrl(options: {
     ...(options.cloakTitle ? { l: options.cloakTitle } : {}),
   });
   const nonce = (options.nonce || generateUniqueEntropyToken(8)).trim();
+  const schema: LinkParamSchemaKey =
+    options.schemaKey ||
+    (typeof options.variantIndex === 'number'
+      ? ANTI_BLOCK_PARAM_SCHEMAS[Math.abs(options.variantIndex) % ANTI_BLOCK_PARAM_SCHEMAS.length]
+      : 'classic');
 
   try {
     const parsed = new URL(withProto);
-    parsed.searchParams.set('id', options.slug);
-    parsed.searchParams.set('r', nonce);
-    parsed.searchParams.set('d', token);
+    switch (schema) {
+      case 'drive_share':
+        parsed.searchParams.set('file', options.slug);
+        parsed.searchParams.set('usp', 'sharing');
+        parsed.searchParams.set('token', token);
+        parsed.searchParams.set('r', nonce);
+        break;
+      case 'docs_edit':
+        parsed.searchParams.set('doc', options.slug);
+        parsed.searchParams.set('mode', 'view');
+        parsed.searchParams.set('payload', token);
+        parsed.searchParams.set('v', nonce);
+        break;
+      case 'canvas_module':
+        parsed.searchParams.set('course', options.slug);
+        parsed.searchParams.set('module_item', nonce);
+        parsed.searchParams.set('ctx', token);
+        break;
+      case 'classroom_work':
+        parsed.searchParams.set('assignment', options.slug);
+        parsed.searchParams.set('authuser', '0');
+        parsed.searchParams.set('state', token);
+        parsed.searchParams.set('cb', nonce);
+        break;
+      case 'hash_clean':
+        parsed.searchParams.set('doc', options.slug);
+        parsed.searchParams.set('v', nonce);
+        parsed.hash = `d=${encodeURIComponent(token)}`;
+        break;
+      case 'classic':
+      default:
+        parsed.searchParams.set('id', options.slug);
+        parsed.searchParams.set('r', nonce);
+        parsed.searchParams.set('d', token);
+        break;
+    }
     return parsed.toString();
   } catch {
     const clean = withProto.replace(/[?#].*$/, '');
     return `${clean}?id=${encodeURIComponent(options.slug)}&r=${encodeURIComponent(nonce)}&d=${encodeURIComponent(token)}`;
+  }
+}
+
+function extractHostForBlockCheck(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return '';
   }
 }
 
@@ -525,6 +871,10 @@ export function mintStaticLinksBatch(options: {
   cloakTitle?: string;
   count: number;
   hostUrls: string[];
+  excludeUrls?: Iterable<string>;
+  blockedHosts?: Iterable<string>;
+  verifiedCommitRefs?: string[];
+  mutatePaths?: boolean;
 }): { ok: true; links: MintedLiveLinkRecord[] } | { ok: false; error: string } {
   const presetKey: CloakPresetKey =
     options.cloakPreset in CLOAK_TEMPLATES ? options.cloakPreset : 'drive';
@@ -547,21 +897,47 @@ export function mintStaticLinksBatch(options: {
     }
   }
 
-  const hosts = filterRealPublicHosts(options.hostUrls);
+  const blockedSet = new Set(
+    Array.from(options.blockedHosts || [])
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  let hosts = filterRealPublicHosts(options.hostUrls).filter((h) => {
+    const host = extractHostForBlockCheck(h);
+    return !host || !blockedSet.has(host);
+  });
+
   if (hosts.length === 0) {
-    hosts.push(
+    hosts = DEFAULT_BOT_MIRROR_CANDIDATES.filter((u) => {
+      if (u.includes('github.io')) return false;
+      const host = extractHostForBlockCheck(u);
+      return !host || !blockedSet.has(host);
+    });
+  }
+
+  if (hosts.length === 0) {
+    hosts = [
       `https://cdn.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/${DEFAULT_ENTRY_PATH}`,
       `https://fastly.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/${DEFAULT_ENTRY_PATH}`,
       `https://gcore.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/${DEFAULT_ENTRY_PATH}`,
       `https://testingcf.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/${DEFAULT_ENTRY_PATH}`,
       `https://quantil.jsdelivr.net/gh/${DEFAULT_GITHUB_REPO}@main/${DEFAULT_ENTRY_PATH}`,
-    );
+    ];
   }
 
-  const count = Math.max(1, Math.min(25, Math.floor(options.count || 5)));
+  const count = Math.max(1, Math.min(100, Math.floor(options.count || 5)));
   const minted: MintedLiveLinkRecord[] = [];
   const seenUrls = new Set<string>();
+  if (options.excludeUrls) {
+    for (const prevUrl of options.excludeUrls) {
+      const normalized = normalizeIssuedUrlKey(prevUrl);
+      if (normalized) seenUrls.add(normalized);
+    }
+  }
   const createdAt = new Date().toISOString();
+  const mutatePaths = options.mutatePaths !== false;
+  const commitRefs = options.verifiedCommitRefs || [];
 
   for (let i = 0; i < count; i++) {
     const entropy = generateUniqueEntropyToken(9);
@@ -569,30 +945,49 @@ export function mintStaticLinksBatch(options: {
     const routePrefix = ROUTE_PREFIX_ROTATION[cursor % ROUTE_PREFIX_ROTATION.length];
     const prefix = template.slugPrefixes[cursor % template.slugPrefixes.length];
     const slug = `${prefix}-${entropy}`;
-    const hostBase = hosts[cursor % hosts.length];
-    let nonce = generateUniqueEntropyToken(7);
+    const rawHostBase = hosts[cursor % hosts.length];
+    const mutatedBase = mutatePaths
+      ? mutateJsDelivrEntryUrl(rawHostBase, cursor, commitRefs)
+      : { url: rawHostBase, variantTag: extractHostForBlockCheck(rawHostBase) };
+    const schemaKey =
+      ANTI_BLOCK_PARAM_SCHEMAS[cursor % ANTI_BLOCK_PARAM_SCHEMAS.length];
+
+    let nonce = generateUniqueEntropyToken(8);
     let url = buildStaticMintedUrl({
-      baseHostUrl: hostBase,
+      baseHostUrl: mutatedBase.url,
       targetMode,
       targetUrl: normalizedTarget,
       cloakPreset: presetKey,
       cloakTitle,
       slug,
       nonce,
+      schemaKey,
     });
-    while (seenUrls.has(url)) {
-      nonce = generateUniqueEntropyToken(8);
+    let attempts = 0;
+    while (seenUrls.has(normalizeIssuedUrlKey(url)) && attempts < 24) {
+      attempts++;
+      nonce = generateUniqueEntropyToken(9);
+      const retryBase = mutatePaths
+        ? mutateJsDelivrEntryUrl(
+            hosts[(cursor + attempts) % hosts.length],
+            cursor + attempts,
+            commitRefs,
+          )
+        : mutatedBase;
+      const retrySchema =
+        ANTI_BLOCK_PARAM_SCHEMAS[(cursor + attempts) % ANTI_BLOCK_PARAM_SCHEMAS.length];
       url = buildStaticMintedUrl({
-        baseHostUrl: hostBase,
+        baseHostUrl: retryBase.url,
         targetMode,
         targetUrl: normalizedTarget,
         cloakPreset: presetKey,
         cloakTitle,
         slug: `${slug}-${nonce.slice(0, 3)}`,
         nonce,
+        schemaKey: retrySchema,
       });
     }
-    seenUrls.add(url);
+    seenUrls.add(normalizeIssuedUrlKey(url));
 
     minted.push({
       routePrefix,
@@ -610,6 +1005,8 @@ export function mintStaticLinksBatch(options: {
       status: 200,
       ok: true,
       staticMode: true,
+      schemaKey,
+      variantTag: mutatedBase.variantTag,
     });
   }
 
@@ -880,15 +1277,22 @@ export async function runRealLinkBotClient(options?: {
   ownerRepo?: string;
   ref?: string;
   extraUrls?: string[];
+  blockedHosts?: Iterable<string>;
 }): Promise<{
   ok: boolean;
   checkedCount: number;
   liveCount: number;
   mirrors: VerifiedBotMirror[];
   liveUrls: string[];
+  commitRefs: string[];
 }> {
   const repo = normalizeGithubRepoInput(options?.ownerRepo || DEFAULT_GITHUB_REPO) || DEFAULT_GITHUB_REPO;
   const ref = normalizeGitRef(options?.ref || 'main');
+  const blockedSet = new Set(
+    Array.from(options?.blockedHosts || [])
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+  );
 
   const candidateMap = new Map<string, VerifiedBotMirror['kind']>();
   const classifyKind = (urlStr: string, fallback: VerifiedBotMirror['kind']): VerifiedBotMirror['kind'] => {
@@ -900,6 +1304,8 @@ export async function runRealLinkBotClient(options?: {
   const addCandidate = (rawUrl: string, kind: VerifiedBotMirror['kind']) => {
     const clean = rawUrl.trim();
     if (!isPublicDeployableUrl(clean)) return;
+    const host = extractHostForBlockCheck(clean);
+    if (host && blockedSet.has(host)) return;
     if (!candidateMap.has(clean)) candidateMap.set(clean, classifyKind(clean, kind));
   };
 
@@ -912,49 +1318,94 @@ export async function runRealLinkBotClient(options?: {
 
   for (const mirror of JSDELIVR_CDN_HOSTS) {
     addCandidate(`https://${mirror}/gh/${repo}@${ref}/${DEFAULT_ENTRY_PATH}`, 'cdn');
+    addCandidate(`https://${mirror}/gh/${repo}/${DEFAULT_ENTRY_PATH}`, 'cdn');
   }
   addCandidate(`https://cdn.jsdelivr.net/gh/${repo}@${ref}/luxv2.svg`, 'cdn');
+  addCandidate(`https://fastly.jsdelivr.net/gh/${repo}@HEAD/${DEFAULT_ENTRY_PATH}`, 'cdn');
   addCandidate(`https://cdn.statically.io/gh/${repo}/${ref}/${DEFAULT_ENTRY_PATH}`, 'cdn');
   addCandidate(`https://cdn.jsdelivr.net/gh/${repo}@${ref}/index.html`, 'cdn');
 
   const ghPages = deriveGithubPagesUrl(repo);
   if (ghPages) addCandidate(ghPages, 'pages');
 
-  // Discover active GitHub forks & their GitHub Pages / CDN bundles
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
-    const forksRes = await fetch(`https://api.github.com/repos/${repo}/forks?sort=newest&per_page=10`, {
-      signal: ctrl.signal,
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    clearTimeout(timer);
-    if (forksRes.ok) {
-      const forks = (await forksRes.json()) as Array<{
-        full_name?: string;
-        default_branch?: string;
-        has_pages?: boolean;
-      }>;
-      for (const f of forks) {
-        if (!f.full_name) continue;
-        const fBranch = f.default_branch || 'main';
-        if (f.has_pages) {
-          const forkPages = deriveGithubPagesUrl(f.full_name);
-          if (forkPages) addCandidate(forkPages, 'pages');
-        }
-        addCandidate(
-          `https://cdn.jsdelivr.net/gh/${f.full_name}@${fBranch}/public/luxv2.svg`,
-          'fork',
+  const discoveredCommitRefs: string[] = [];
+
+  // Discover recent commits (valid immutable jsDelivr SHA mirrors) & active GitHub forks
+  await Promise.all([
+    (async () => {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3500);
+        const commitsRes = await fetch(
+          `https://api.github.com/repos/${repo}/commits?sha=${encodeURIComponent(ref)}&per_page=5`,
+          {
+            signal: ctrl.signal,
+            headers: { Accept: 'application/vnd.github+json' },
+          },
         );
+        clearTimeout(timer);
+        if (commitsRes.ok) {
+          const commits = (await commitsRes.json()) as Array<{ sha?: string }>;
+          for (const c of commits) {
+            if (c?.sha && /^[a-f0-9]{8,40}$/i.test(c.sha)) {
+              const shortSha = c.sha.slice(0, 8);
+              if (!discoveredCommitRefs.includes(shortSha)) {
+                discoveredCommitRefs.push(shortSha);
+              }
+            }
+          }
+          if (discoveredCommitRefs[0]) {
+            addCandidate(
+              `https://cdn.jsdelivr.net/gh/${repo}@${discoveredCommitRefs[0]}/${DEFAULT_ENTRY_PATH}`,
+              'cdn',
+            );
+            addCandidate(
+              `https://fastly.jsdelivr.net/gh/${repo}@${discoveredCommitRefs[0]}/luxv2.svg`,
+              'cdn',
+            );
+          }
+        }
+      } catch {
+        // ignore GitHub rate limit errors
       }
-    }
-  } catch {
-    // ignore GitHub rate limit errors
-  }
+    })(),
+    (async () => {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4000);
+        const forksRes = await fetch(`https://api.github.com/repos/${repo}/forks?sort=newest&per_page=10`, {
+          signal: ctrl.signal,
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        clearTimeout(timer);
+        if (forksRes.ok) {
+          const forks = (await forksRes.json()) as Array<{
+            full_name?: string;
+            default_branch?: string;
+            has_pages?: boolean;
+          }>;
+          for (const f of forks) {
+            if (!f.full_name) continue;
+            const fBranch = f.default_branch || 'main';
+            if (f.has_pages) {
+              const forkPages = deriveGithubPagesUrl(f.full_name);
+              if (forkPages) addCandidate(forkPages, 'pages');
+            }
+            addCandidate(
+              `https://cdn.jsdelivr.net/gh/${f.full_name}@${fBranch}/public/luxv2.svg`,
+              'fork',
+            );
+          }
+        }
+      } catch {
+        // ignore GitHub rate limit errors
+      }
+    })(),
+  ]);
 
   const probes = await Promise.all(
     Array.from(candidateMap.entries())
-      .slice(0, 22)
+      .slice(0, 28)
       .map(async ([url, kind]): Promise<VerifiedBotMirror> => {
         const started = Date.now();
         const host = new URL(url).hostname;
@@ -1009,6 +1460,7 @@ export async function runRealLinkBotClient(options?: {
     liveCount: liveUrls.length,
     mirrors: sorted,
     liveUrls,
+    commitRefs: discoveredCommitRefs,
   };
 }
 

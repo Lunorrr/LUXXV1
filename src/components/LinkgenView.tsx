@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Ban,
   Check,
   Code2,
   Copy,
@@ -26,16 +27,23 @@ import {
   buildAboutBlankBookmarklet,
   buildDataLauncherUrl,
   buildStandaloneLauncherHtml,
+  clearIssuedLinkLedger,
   filterRealPublicHosts,
   generateGoogleMacroLinksBatch,
   generateGoogleMacroScriptCode,
   isAiStudioOrigin,
   isLocalOrInternalOrigin,
   mintStaticLinksBatch,
+  normalizeIssuedUrlKey,
+  readBlockedHosts,
+  readIssuedLinkLedger,
+  recordIssuedLinks,
   runRealLinkBotClient,
+  saveBlockedHosts,
   scanJsDelivrCdnClient,
   verifyUrlsClient,
   type CloakPresetKey,
+  type IssuedLinkLedgerEntry,
   type MintedLiveLinkRecord,
   type ScannedCdnRecord,
   type VerifiedBotMirror,
@@ -51,7 +59,7 @@ import {
 type LinkgenPanelMode = 'live' | 'cdn' | 'macro';
 
 const MINTED_STORAGE_KEY = 'lux_linkgen_minted_v1';
-const LIVE_COUNT_PRESETS = [1, 5, 10, 20] as const;
+const LIVE_COUNT_PRESETS = [1, 5, 10, 25, 50, 100] as const;
 
 const QUICK_TARGET_PRESETS = [
   { id: 'portal', label: 'Full Lux Portal', targetType: 'portal' as const, url: '' },
@@ -65,7 +73,7 @@ const QUICK_TARGET_PRESETS = [
 ] as const;
 
 const DEFAULT_STATICALLY_SVG_URL =
-  'https://cdn.statically.io/gh/Lunorrr/LUXXXV678/main/public/luxv2.svg';
+  `https://cdn.statically.io/gh/${DEFAULT_GITHUB_REPO}/main/public/luxv2.svg`;
 
 function readStoredMintedLinks(): MintedLiveLinkRecord[] {
   try {
@@ -111,6 +119,12 @@ export function LinkgenView() {
   const [botRunning, setBotRunning] = useState(false);
   const [botMirrors, setBotMirrors] = useState<VerifiedBotMirror[]>([]);
   const [botLastRunAt, setBotLastRunAt] = useState<string | null>(null);
+  const [verifiedCommitRefs, setVerifiedCommitRefs] = useState<string[]>([]);
+  const [issuedLedger, setIssuedLedger] = useState<IssuedLinkLedgerEntry[]>(() =>
+    readIssuedLinkLedger(),
+  );
+  const [blockedHosts, setBlockedHosts] = useState<string[]>(() => readBlockedHosts());
+  const [autoMutateEnabled, setAutoMutateEnabled] = useState(true);
 
   // Panel 2: Real GitHub + jsDelivr Live Scanner (server OR client CORS fallback)
   const [repoInput, setRepoInput] = useState(DEFAULT_GITHUB_REPO);
@@ -175,6 +189,49 @@ export function LinkgenView() {
     });
   };
 
+  const rememberIssued = useCallback(
+    (records: MintedLiveLinkRecord[], markAsSent = false) => {
+      if (!records.length) return;
+      setIssuedLedger((prev) => recordIssuedLinks(prev, records, markAsSent));
+      if (markAsSent) {
+        const keySet = new Set(records.map((r) => normalizeIssuedUrlKey(r.url || r.shareUrl)));
+        const nowIso = new Date().toISOString();
+        setMintedLinks((prev) =>
+          prev.map((item) => {
+            const k = normalizeIssuedUrlKey(item.url || item.shareUrl);
+            if (!keySet.has(k)) return item;
+            return {
+              ...item,
+              sent: true,
+              sentAt: nowIso,
+              sentCount: (item.sentCount || 0) + 1,
+            };
+          }),
+        );
+      }
+    },
+    [],
+  );
+
+  const toggleBlockedHost = useCallback((hostOrUrl: string) => {
+    let host = hostOrUrl.trim().toLowerCase();
+    try {
+      if (/^https?:\/\//i.test(host)) {
+        host = new URL(host).hostname.toLowerCase();
+      }
+    } catch {
+      // ignore
+    }
+    if (!host) return;
+    setBlockedHosts((prev) => {
+      const next = prev.includes(host)
+        ? prev.filter((h) => h !== host)
+        : [...prev, host];
+      saveBlockedHosts(next);
+      return next;
+    });
+  }, []);
+
   const runRealLinkBot = useCallback(
     async (applyToHosts = true, overrideExtraHosts?: string[]) => {
       setBotRunning(true);
@@ -198,17 +255,28 @@ export function LinkgenView() {
                 ownerRepo: repoInput,
                 ref: branchRef,
                 extraUrls: extraFromField,
+                blockedHosts,
               }),
             });
             const data = (await res.json()) as {
               ok?: boolean;
               mirrors?: VerifiedBotMirror[];
               liveUrls?: string[];
+              commitRefs?: string[];
             };
             if (res.ok && data.ok && Array.isArray(data.mirrors)) {
               setBotMirrors(data.mirrors);
               setBotLastRunAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
-              const verifiedHosts = filterRealPublicHosts(data.liveUrls || []);
+              if (Array.isArray(data.commitRefs) && data.commitRefs.length > 0) {
+                setVerifiedCommitRefs(data.commitRefs);
+              }
+              const verifiedHosts = filterRealPublicHosts(data.liveUrls || []).filter((u) => {
+                try {
+                  return !blockedHosts.includes(new URL(u).hostname.toLowerCase());
+                } catch {
+                  return true;
+                }
+              });
               if (applyToHosts && verifiedHosts.length > 0) {
                 setCustomDomainsRaw(verifiedHosts.join('\n'));
               }
@@ -223,9 +291,13 @@ export function LinkgenView() {
           ownerRepo: repoInput,
           ref: branchRef,
           extraUrls: extraFromField,
+          blockedHosts,
         });
         setBotMirrors(clientBot.mirrors);
         setBotLastRunAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+        if (clientBot.commitRefs.length > 0) {
+          setVerifiedCommitRefs(clientBot.commitRefs);
+        }
         const verifiedHosts = filterRealPublicHosts(clientBot.liveUrls);
         if (applyToHosts && verifiedHosts.length > 0) {
           setCustomDomainsRaw(verifiedHosts.join('\n'));
@@ -235,7 +307,7 @@ export function LinkgenView() {
         setBotRunning(false);
       }
     },
-    [repoInput, branchRef, customDomainsRaw],
+    [repoInput, branchRef, customDomainsRaw, blockedHosts],
   );
 
   const loadMintedMeta = useCallback(async () => {
@@ -410,20 +482,35 @@ export function LinkgenView() {
   const runMintLiveLinks = async (options?: {
     countOverride?: number;
     copyFirst?: boolean;
+    rescanFirst?: boolean;
   }) => {
     const requestedCount = options?.countOverride ?? mintCount;
     setMinting(true);
     setMintError(null);
     try {
-      let hostsToMint = parsedCustomDomains;
-      if (hostsToMint.length === 0) {
-        hostsToMint = await runRealLinkBot(true);
+      let hostsToMint = parsedCustomDomains.filter((u) => {
+        try {
+          return !blockedHosts.includes(new URL(u).hostname.toLowerCase());
+        } catch {
+          return true;
+        }
+      });
+      if (hostsToMint.length === 0 || options?.rescanFirst) {
+        const scanned = await runRealLinkBot(true);
+        if (scanned.length > 0) {
+          hostsToMint = scanned;
+        }
       }
       if (hostsToMint.length === 0) {
         hostsToMint = filterRealPublicHosts([...DEFAULT_BOT_MIRROR_CANDIDATES]).filter(
           (u) => !u.includes('github.io'),
         );
       }
+
+      const excludeUrlList = [
+        ...issuedLedger.map((e) => e.url),
+        ...mintedLinks.map((m) => m.url),
+      ];
 
       const hasBackend = await isBackendAvailable();
       if (hasBackend) {
@@ -438,12 +525,16 @@ export function LinkgenView() {
               cloakTitle: CLOAK_TEMPLATES[cloakPreset].title,
               count: requestedCount,
               customDomains: hostsToMint,
+              excludeUrls: excludeUrlList.slice(0, 1000),
+              blockedHosts,
+              verifiedCommitRefs,
             }),
           });
           const data = (await res.json()) as {
             ok?: boolean;
             error?: string;
             newlyMinted?: MintedLiveLinkRecord[];
+            minted?: MintedLiveLinkRecord[];
             links?: MintedLiveLinkRecord[];
           };
           if (res.ok && data.ok && Array.isArray(data.links)) {
@@ -454,10 +545,21 @@ export function LinkgenView() {
                 !isAiStudioOrigin(item.url) &&
                 !isLocalOrInternalOrigin(item.url),
             );
-            setMintedLinks(validLinks);
-            const freshFirst = data.newlyMinted?.[0]?.url || validLinks[0]?.url;
-            if (options?.copyFirst && freshFirst) {
-              await copyText('quick-mint-copy', freshFirst);
+            const freshList = (data.newlyMinted || data.minted || []).filter(
+              (item) => item && typeof item.url === 'string',
+            );
+            const freshFirst = freshList[0] || validLinks[0];
+            setMintedLinks(
+              validLinks.map((v) =>
+                freshFirst && options?.copyFirst && v.url === freshFirst.url
+                  ? { ...v, sent: true, sentAt: new Date().toISOString(), sentCount: 1 }
+                  : v,
+              ),
+            );
+            rememberIssued(freshList.length > 0 ? freshList : validLinks.slice(0, requestedCount), false);
+            if (options?.copyFirst && freshFirst?.url) {
+              rememberIssued([freshFirst], true);
+              await copyText('quick-mint-copy', freshFirst.url);
             }
             return;
           }
@@ -477,14 +579,25 @@ export function LinkgenView() {
         cloakTitle: CLOAK_TEMPLATES[cloakPreset].title,
         count: requestedCount,
         hostUrls: hostsToMint,
+        excludeUrls: excludeUrlList,
+        blockedHosts,
+        verifiedCommitRefs,
+        mutatePaths: autoMutateEnabled,
       });
 
       if (!staticResult.ok) {
         setMintError('error' in staticResult ? staticResult.error : 'Invalid link parameters.');
       } else {
-        setMintedLinks((prev) => [...staticResult.links, ...prev].slice(0, 120));
-        if (options?.copyFirst && staticResult.links[0]?.url) {
-          await copyText('quick-mint-copy', staticResult.links[0].url);
+        const prepared = staticResult.links.map((item, idx) =>
+          idx === 0 && options?.copyFirst
+            ? { ...item, sent: true, sentAt: new Date().toISOString(), sentCount: 1 }
+            : item,
+        );
+        setMintedLinks((prev) => [...prepared, ...prev].slice(0, 250));
+        rememberIssued(prepared, false);
+        if (options?.copyFirst && prepared[0]?.url) {
+          rememberIssued([prepared[0]], true);
+          await copyText('quick-mint-copy', prepared[0].url);
         }
       }
     } catch (err) {
@@ -818,15 +931,15 @@ export function LinkgenView() {
             <div className="flex flex-col gap-2 pt-2 border-t border-[var(--lux-border)]">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-[var(--lux-text)]/85">Links to Mint</span>
-                <span className="font-mono-tabular text-[var(--lux-muted)]">{mintCount} links</span>
+                <span className="font-mono-tabular text-[var(--lux-muted)]">{mintCount} unique</span>
               </div>
-              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl border border-[var(--lux-border)] bg-[var(--lux-input-bg)]">
+              <div className="grid grid-cols-6 gap-1 p-1 rounded-xl border border-[var(--lux-border)] bg-[var(--lux-input-bg)]">
                 {LIVE_COUNT_PRESETS.map((n) => (
                   <button
                     key={n}
                     type="button"
                     onClick={() => setMintCount(n)}
-                    className={`rounded-lg py-1.5 text-xs font-mono-tabular cursor-pointer transition-all ${
+                    className={`rounded-lg py-1.5 text-[11px] font-mono-tabular cursor-pointer transition-all ${
                       mintCount === n
                         ? 'lux-btn-primary font-semibold'
                         : 'text-[var(--lux-muted)] hover:text-[var(--lux-text)]'
@@ -836,6 +949,15 @@ export function LinkgenView() {
                   </button>
                 ))}
               </div>
+              <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--lux-muted)] cursor-pointer select-none pt-0.5">
+                <span>Anti-block URL &amp; query mutation</span>
+                <input
+                  type="checkbox"
+                  checked={autoMutateEnabled}
+                  onChange={(e) => setAutoMutateEnabled(e.target.checked)}
+                  className="accent-[var(--lux-accent)] cursor-pointer"
+                />
+              </label>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -933,7 +1055,7 @@ export function LinkgenView() {
               <button
                 type="button"
                 disabled={minting}
-                onClick={() => void runMintLiveLinks({ countOverride: 1, copyFirst: true })}
+                onClick={() => void runMintLiveLinks({ countOverride: 1, copyFirst: true, rescanFirst: true })}
                 className="lux-btn-ghost w-full rounded-xl px-4 py-2 text-xs font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {copiedId === 'quick-mint-copy' ? (
@@ -943,8 +1065,8 @@ export function LinkgenView() {
                 )}
                 <span>
                   {copiedId === 'quick-mint-copy'
-                    ? 'Copied Fresh Unique Link!'
-                    : 'Mint & Copy 1 Unique Link'}
+                    ? 'Copied Fresh Bypass Link!'
+                    : 'Find Bypass & Copy 1 Fresh Link'}
                 </span>
               </button>
             </div>
@@ -967,18 +1089,21 @@ export function LinkgenView() {
           <div className="lg:col-span-8 lux-card rounded-2xl p-5 flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-semibold text-[var(--lux-text)]">
                     Your Live Working Links
                   </h3>
                   <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-mono-tabular bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
                     {mintedLinks.length} active
                   </span>
+                  <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-mono-tabular bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+                    {issuedLedger.length} remembered sent
+                  </span>
                 </div>
                 <p className="text-[11px] text-[var(--lux-muted)] mt-0.5">
                   {backendOnline
-                    ? `Disguised routes rotated across live backend and ${DEFAULT_GITHUB_REPO} mirror hosts.`
-                    : `Stateless self-contained links ready for ${DEFAULT_GITHUB_REPO} Pages & jsDelivr CDN mirrors.`}
+                    ? `Anti-block routes rotated across live backend and ${DEFAULT_GITHUB_REPO} CDN/commit mirrors. Never repeats sent URLs.`
+                    : `Anti-block mutated links ready for ${DEFAULT_GITHUB_REPO} Pages & jsDelivr CDN mirrors. Remembered ledger prevents repeats.`}
                 </p>
               </div>
 
@@ -1000,12 +1125,13 @@ export function LinkgenView() {
                 <button
                   type="button"
                   disabled={mintedLinks.length === 0}
-                  onClick={() =>
+                  onClick={() => {
+                    rememberIssued(mintedLinks, true);
                     void copyText(
                       'copy-all-live',
                       mintedLinks.map(getDisplayUrl).join('\n'),
-                    )
-                  }
+                    );
+                  }}
                   className="lux-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-40"
                 >
                   {copiedId === 'copy-all-live' ? (
@@ -1013,8 +1139,22 @@ export function LinkgenView() {
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
-                  <span>{copiedId === 'copy-all-live' ? 'Copied All' : 'Copy All'}</span>
+                  <span>{copiedId === 'copy-all-live' ? 'Copied & Marked Sent' : 'Copy All'}</span>
                 </button>
+
+                {issuedLedger.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearIssuedLinkLedger();
+                      setIssuedLedger([]);
+                    }}
+                    className="lux-btn-ghost inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-medium cursor-pointer text-[var(--lux-muted)] hover:text-amber-500"
+                    title="Clear remembered sent link history"
+                  >
+                    <span>Reset Sent Memory</span>
+                  </button>
+                )}
 
                 {mintedLinks.length > 0 && (
                   <button
@@ -1022,6 +1162,7 @@ export function LinkgenView() {
                     aria-label="Clear all minted links"
                     onClick={() => void handleDeleteMintedLink('__all__')}
                     className="lux-btn-ghost w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer text-[var(--lux-muted)] hover:text-rose-500"
+                    title="Clear visible list (sent memory is still preserved)"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1029,37 +1170,71 @@ export function LinkgenView() {
               </div>
             </div>
 
+            {blockedHosts.length > 0 && (
+              <div className="rounded-xl px-3 py-2 bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-amber-400">Skipped Blocked Hosts:</span>
+                {blockedHosts.map((host) => (
+                  <button
+                    key={host}
+                    type="button"
+                    onClick={() => toggleBlockedHost(host)}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 bg-black/30 border border-amber-500/30 text-amber-200 hover:bg-amber-500/20 cursor-pointer font-mono-tabular text-[10.5px]"
+                    title="Click to unskip this host"
+                  >
+                    <span>{host}</span>
+                    <span>×</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {botMirrors.length > 0 && (
               <div className="rounded-xl p-3 bg-[var(--lux-input-bg)] border border-[var(--lux-border)] flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-[var(--lux-text)]">
                     Link Discovery Bot · {botMirrors.filter((m) => m.ok).length}/{botMirrors.length} verified public mirrors
+                    {verifiedCommitRefs.length > 0 ? ` · ${verifiedCommitRefs.length} SHA refs` : ''}
                     {botLastRunAt ? ` (${botLastRunAt})` : ''}
                   </span>
                   <span className="text-[10.5px] font-mono-tabular text-[var(--lux-muted)]">
-                    AI Studio &amp; login gates auto-filtered
+                    Click host to add · Ban icon skips blocked domains
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {botMirrors.slice(0, 10).map((m) => (
-                    <button
-                      key={m.url}
-                      type="button"
-                      onClick={() => {
-                        if (m.ok) appendHostToDomains(m.url);
-                      }}
-                      title={`${m.url} · ${m.reason || (m.ok ? '200 OK' : 'Offline')}`}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-mono-tabular border cursor-pointer transition-colors ${
-                        m.ok
-                          ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-200 hover:bg-emerald-500/20'
-                          : 'bg-rose-500/10 border-rose-500/20 text-rose-500 dark:text-rose-300/75'
-                      }`}
-                    >
-                      <span className="uppercase">{m.kind}</span>
-                      <span>{m.host}</span>
-                      <span>{m.ok ? `200·${m.latencyMs}ms` : m.status || 'ERR'}</span>
-                    </button>
-                  ))}
+                  {botMirrors.slice(0, 12).map((m) => {
+                    const isSkipped = blockedHosts.includes(m.host.toLowerCase());
+                    return (
+                      <div key={m.url} className="inline-flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (m.ok && !isSkipped) appendHostToDomains(m.url);
+                          }}
+                          title={`${m.url} · ${m.reason || (m.ok ? '200 OK' : 'Offline')}`}
+                          className={`inline-flex items-center gap-1.5 rounded-l-lg px-2 py-1 text-[10.5px] font-mono-tabular border cursor-pointer transition-colors ${
+                            isSkipped
+                              ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 line-through'
+                              : m.ok
+                                ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-200 hover:bg-emerald-500/20'
+                                : 'bg-rose-500/10 border-rose-500/20 text-rose-500 dark:text-rose-300/75'
+                          }`}
+                        >
+                          <span className="uppercase">{m.kind}</span>
+                          <span>{m.host}</span>
+                          <span>{m.ok ? `200·${m.latencyMs}ms` : m.status || 'ERR'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Skip blocked host ${m.host}`}
+                          title={isSkipped ? `Unskip ${m.host}` : `Mark ${m.host} blocked & skip`}
+                          onClick={() => toggleBlockedHost(m.host)}
+                          className="rounded-r-lg px-1.5 py-1 text-[10.5px] border border-l-0 border-[var(--lux-border)] bg-[var(--lux-input-bg)] hover:bg-amber-500/20 text-[var(--lux-muted)] hover:text-amber-300 cursor-pointer"
+                        >
+                          <Ban className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1068,13 +1243,17 @@ export function LinkgenView() {
               <div className="rounded-xl p-10 border border-[var(--lux-border)] bg-[var(--lux-input-bg)] flex flex-col items-center justify-center text-center gap-3">
                 <ShieldCheck className="w-6 h-6 text-[var(--lux-muted)]" />
                 <p className="text-xs text-[var(--lux-muted)] max-w-md">
-                  Click <strong className="text-[var(--lux-text)]">Generate {mintCount} Unique Links</strong> on the left to create real cloaked links ready to open, share, or embed.
+                  Click <strong className="text-[var(--lux-text)]">Generate {mintCount} Unique Links</strong> on the left to mint mutated anti-block links ready to open, share, or embed.
                 </p>
               </div>
             ) : (
               <div className="flex flex-col gap-1.5 max-h-[500px] overflow-y-auto pr-1">
                 {mintedLinks.map((item) => {
                   const displayUrl = getDisplayUrl(item);
+                  const ledgerMatch = issuedLedger.find(
+                    (e) => e.normalizedKey === normalizeIssuedUrlKey(displayUrl),
+                  );
+                  const isSent = Boolean(item.sent || (ledgerMatch && ledgerMatch.sentCount > 0));
                   return (
                     <div
                       key={item.slug}
@@ -1084,12 +1263,21 @@ export function LinkgenView() {
                         <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono-tabular bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25 shrink-0">
                           {item.staticMode ? 'CDN READY' : '200 LIVE'}
                         </span>
+                        {isSent && (
+                          <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono-tabular bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25 shrink-0">
+                            SENT{ledgerMatch && ledgerMatch.sentCount > 1 ? ` ×${ledgerMatch.sentCount}` : ''}
+                          </span>
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="font-mono-tabular text-xs text-[var(--lux-text)] truncate select-all">
                             {displayUrl}
                           </div>
                           <div className="text-[10.5px] text-[var(--lux-muted)] truncate">
-                            {item.cloakTitle} · {item.targetMode === 'portal' ? 'Full Lux Portal' : item.targetUrl}
+                            {item.cloakTitle}
+                            {item.schemaKey ? ` · ${item.schemaKey}` : ''}
+                            {item.variantTag ? ` · ${item.variantTag}` : ''}
+                            {' · '}
+                            {item.targetMode === 'portal' ? 'Full Lux Portal' : item.targetUrl}
                           </div>
                         </div>
                       </div>
@@ -1099,6 +1287,7 @@ export function LinkgenView() {
                           href={displayUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() => rememberIssued([item], true)}
                           className="lux-btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium"
                         >
                           <span>Open</span>
@@ -1106,7 +1295,10 @@ export function LinkgenView() {
                         </a>
                         <button
                           type="button"
-                          onClick={() => launchInAboutBlank(displayUrl, item.cloakTitle)}
+                          onClick={() => {
+                            rememberIssued([item], true);
+                            launchInAboutBlank(displayUrl, item.cloakTitle);
+                          }}
                           className="lux-btn-ghost rounded-lg px-2 py-1 text-[11px] font-medium cursor-pointer"
                         >
                           about:blank
@@ -1125,7 +1317,10 @@ export function LinkgenView() {
                         <button
                           type="button"
                           aria-label={`Copy ${displayUrl}`}
-                          onClick={() => void copyText(item.slug, displayUrl)}
+                          onClick={() => {
+                            rememberIssued([item], true);
+                            void copyText(item.slug, displayUrl);
+                          }}
                           className="lux-btn-ghost w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer"
                         >
                           {copiedId === item.slug ? (

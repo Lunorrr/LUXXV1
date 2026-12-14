@@ -11,6 +11,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { resolveStaticAssetUrl } from '../utils/runtimeEnv';
 
 interface PromoVideoModalProps {
   open: boolean;
@@ -112,7 +113,7 @@ export function PromoVideoModal({ open, onClose }: PromoVideoModalProps) {
 
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href="/assets/lux_promo_60fps.mp4"
+                  href={resolveStaticAssetUrl('/assets/lux_promo_60fps.mp4')}
                   download="Lux_Unblocker_60fps_Promo.mp4"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
                 >
@@ -145,7 +146,7 @@ export function PromoVideoModal({ open, onClose }: PromoVideoModalProps) {
               ) : (
                 <video
                   ref={videoRef}
-                  src="/assets/lux_promo_60fps.mp4"
+                  src={resolveStaticAssetUrl('/assets/lux_promo_60fps.mp4')}
                   controls
                   playsInline
                   preload="metadata"

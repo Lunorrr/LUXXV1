@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { type MusicCatalogItem, type MusicSourceMode } from '../utils/clientMusicEngine';
 import { useMusicPlayer } from '../utils/musicContext';
+import { resolveStaticAssetUrl } from '../utils/runtimeEnv';
 import type { VisualizerMode } from '../utils/themes';
 import { AudioVisualizer } from './AudioVisualizer';
 import { ConcaveDomeGrid, type ConcaveDomeItem } from './ConcaveDomeGrid';
@@ -323,7 +324,7 @@ export function MusicView({
                     index: 0,
                     title: 'Fancy — 2:30 Slow-Mo Drop & Bass Boost',
                     length: '0:24',
-                    audioUrl: '/assets/lux_fancy_230_mix.mp3',
+                    audioUrl: resolveStaticAssetUrl('/assets/lux_fancy_230_mix.mp3'),
                     isFullTrack: true,
                   },
                 ],
