@@ -861,8 +861,8 @@ input[type='range'].lux-slider::-webkit-slider-thumb:hover {
   box-shadow: 0 14px 60px -14px var(--lux-accent-soft), inset 0 1px var(--lux-border-strong);
 }
 .lux-home-search:focus-within { outline: 2px solid var(--lux-accent); outline-offset: 3px; }
-.lux-direct { margin-top: clamp(20px, 5vh, 42px); text-align:center; }
-.lux-direct > span {
+.lux-services { margin-top: clamp(20px, 5vh, 42px); text-align:center; }
+.lux-services > span {
   display: block;
   font: 500 10px/1.4 var(--font-mono);
   letter-spacing: .12em;
@@ -870,7 +870,8 @@ input[type='range'].lux-slider::-webkit-slider-thumb:hover {
   color: var(--lux-muted);
   margin-bottom: 12px;
 }
-.lux-direct a {
+.lux-services button {
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -882,5 +883,5 @@ input[type='range'].lux-slider::-webkit-slider-thumb:hover {
   border-radius: 14px;
   background: linear-gradient(115deg, #ff41551a, transparent), var(--lux-input-bg);
 }
-.lux-direct a + a { background: linear-gradient(115deg, #757fff26, transparent), var(--lux-input-bg); }
-.lux-direct a:hover, .lux-direct a:focus-visible { border-color: var(--lux-accent); }
+.lux-services button + button { background: linear-gradient(115deg, #757fff26, transparent), var(--lux-input-bg); }
+.lux-services button:hover, .lux-services button:focus-visible { border-color: var(--lux-accent); }

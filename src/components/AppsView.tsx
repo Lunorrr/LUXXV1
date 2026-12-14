@@ -1,4 +1,3 @@
-import { isDirectShortcut } from '../utils/portalLogic';
 import { useState } from 'react';
 import { ExternalLink, EyeOff, Search } from 'lucide-react';
 import { filterApps, type AppItem } from '../utils/portalLogic';
@@ -163,16 +162,14 @@ export function AppsView({ apps, aboutBlankEnabled = true, onOpenApp }: AppsView
               <div className="relative z-10 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => isDirectShortcut(app.url)
-                    ? window.open(app.url, '_blank', 'noopener,noreferrer')
-                    : onOpenApp(app)}
-                  aria-label={'Open ' + app.title + (isDirectShortcut(app.url) ? ' directly' : '')}
+                  onClick={() => onOpenApp(app)}
+                  aria-label={`Open ${app.title}`}
                   className="lux-btn-ghost flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-white/50"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>{isDirectShortcut(app.url) ? 'Open directly' : 'Launch'}</span>
+                  <span>Launch</span>
                 </button>
-                {aboutBlankEnabled && !isDirectShortcut(app.url) && !app.url.startsWith('lux://') && (
+                {aboutBlankEnabled && !app.url.startsWith('lux://') && (
                   <button
                     type="button"
                     onClick={() => launchInAboutBlank(app.url, 'My Drive - Google Drive')}

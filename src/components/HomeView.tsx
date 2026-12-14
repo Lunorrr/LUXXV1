@@ -1,8 +1,6 @@
-import { isDirectShortcut } from '../utils/portalLogic';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  ArrowUpRight,
   Youtube,
   Bot,
   Clapperboard,
@@ -129,7 +127,7 @@ export function HomeView({
     focused &&
     !dropdownDismissed &&
     query.trim().length >= 2 &&
-    !query.trim().includes("://");
+    (suggestions.matchedGames.length > 0 || suggestions.matchedApps.length > 0);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,14 +252,6 @@ export function HomeView({
               aria-label="Instant launch suggestions"
               className="lux-command-dropdown absolute left-0 right-0 top-[calc(100%+8px)] z-40 rounded-2xl p-2 flex flex-col gap-0.5 max-h-[320px] overflow-y-auto"
             >
-              <a
-                href={'https://www.youtube.com/results?search_query=' + encodeURIComponent(query.trim())}
-                target="_blank" rel="noopener noreferrer"
-                onMouseDown={e => e.preventDefault()}
-                className="flex items-center gap-3 rounded-xl p-3 text-xs hover:bg-[var(--lux-accent-soft)]"
-              >
-                <Youtube size={18} color="#ff525d" /> Search YouTube directly <ArrowUpRight size={14} />
-              </a>
               {suggestions.matchedGames.map((g) => (
                 <button
                   key={g.id}
@@ -306,8 +296,7 @@ export function HomeView({
                   onClick={() => {
                     setDropdownDismissed(true);
                     setQuery('');
-                    if (isDirectShortcut(app.url)) window.open(app.url, '_blank', 'noopener,noreferrer');
-                    else if (onOpenApp) onOpenApp(app);
+                    if (onOpenApp) onOpenApp(app);
                     else onSubmitSearch(app.url);
                   }}
                   className="w-full rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-[var(--lux-accent-soft)] transition-colors cursor-pointer"
@@ -324,7 +313,7 @@ export function HomeView({
                     </div>
                   </div>
                   <span className="font-mono-tabular text-[10.5px] text-[var(--lux-muted)] shrink-0">
-                    {isDirectShortcut(app.url) ? 'Direct ↗' : 'App'}
+                    App
                   </span>
                 </button>
               ))}
@@ -368,15 +357,15 @@ export function HomeView({
           ))}
         </nav>
 
-        <div className="lux-direct">
-          <span>Open directly in a new tab</span>
+        <div className="lux-services">
+          <span>Lux browser</span>
           <div className="flex flex-wrap justify-center gap-3">
-            <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">
-              <Youtube size={20} color="#ff525d" /> YouTube <ArrowUpRight size={14} />
-            </a>
-            <a href="https://discord.com/app" target="_blank" rel="noopener noreferrer">
-              <MessageSquare size={18} color="#9099ff" /> Discord <ArrowUpRight size={14} />
-            </a>
+            <button type="button" onClick={() => onSubmitSearch('https://www.youtube.com/')}>
+              <Youtube size={20} color="#ff525d" /> YouTube
+            </button>
+            <button type="button" onClick={() => onSubmitSearch('https://discord.com/app')}>
+              <MessageSquare size={18} color="#9099ff" /> Discord
+            </button>
           </div>
         </div>
 

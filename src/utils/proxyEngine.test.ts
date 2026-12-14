@@ -244,3 +244,16 @@ test('static app routes never report a local placeholder as a live connection', 
   }
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test('static Google homepage opens Lux Search without requesting a public relay', async (t) => {
+  const { fetchProxiedPageHtml } = await import('./proxyEngine');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('unexpected'));
+  for (const url of ['https://www.google.com/?igu=1', 'https://google.com/']) {
+    const result = await fetchProxiedPageHtml(url, '/api/proxy?url={url}', 50, { includeBuiltinBackend: false });
+    assert.equal(result.via, 'Lux Search');
+    assert.equal(result.speedState, 'ready');
+    assert.match(result.html, /name="q"/);
+    assert.doesNotMatch(result.html, /No direct indexed results/);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});

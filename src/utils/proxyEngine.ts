@@ -6,6 +6,7 @@ import {
   resolveSafePortalOrigin,
 } from './runtimeEnv';
 import {
+  buildStaticSearchResultsHtml,
   extractSearchQueryFromUrl,
   extractWikipediaTarget,
   fetchStaticWebSearchHtml,
@@ -815,7 +816,10 @@ export async function fetchProxiedPageHtml(
   }
   const wikiTarget = extractWikipediaTarget(targetUrl);
   const searchQuery = extractSearchQueryFromUrl(targetUrl);
-  const hasStaticNativeFallback = Boolean(wikiTarget || searchQuery);
+  // Empty Google shortcuts have no query to send to the static search providers.
+  const searchHome = !includeBuiltinBackend && !searchQuery &&
+    /^https?:\/\/(?:www\.)?google\.com\/?(?:[?#]|$)/i.test(targetUrl);
+  const hasStaticNativeFallback = Boolean(wikiTarget || searchQuery || searchHome);
 
   // On static CDN hosts, try configured custom/cloud relays first; skip hanging public CORS proxies when
   // a fast CORS-native search/Wikipedia path is available.
@@ -960,6 +964,18 @@ export async function fetchProxiedPageHtml(
         attempts,
       };
     }
+  }
+
+  if (searchHome) {
+    return {
+      ok: true,
+      html: buildStaticSearchResultsHtml('', { items: [], instantAnswer: null }, { engineLabel: 'Lux Search' }),
+      finalUrl: targetUrl,
+      via: 'Lux Search',
+      latencyMs: 0,
+      speedState: 'ready',
+      attempts,
+    };
   }
 
   if (searchQuery) {

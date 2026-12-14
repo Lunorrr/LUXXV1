@@ -220,6 +220,12 @@ export function buildStaticSearchResultsHtml(
             </article>`;
           })
           .join('\n')
+      : !query.trim()
+        ? `<section class="instant-card">
+            <div class="instant-tag">Lux Search</div>
+            <h2>What would you like to find?</h2>
+            <p>Search Wikipedia, GitHub, Hacker News, Internet Archive and DuckDuckGo. Google results are unavailable in static mode.</p>
+          </section>`
       : `<div class="empty-card">
           <p>No direct indexed results were returned for <strong>${safeQuery}</strong>.</p>
           <p class="muted">Try another query above or launch directly in a new tab.</p>
@@ -299,11 +305,10 @@ export function buildStaticSearchResultsHtml(
         <button class="search-btn" type="submit">Search</button>
       </form>
     </div>
-    <div class="quick-links">
+    <div class="quick-links" style="display:${query.trim() ? 'flex' : 'none'}">
       <a class="quick-chip" href="https://en.wikipedia.org/wiki/${encodeURIComponent(query.replace(/\s+/g, '_'))}">Wikipedia Article</a>
       <a class="quick-chip" data-lux-external="1" target="_blank" rel="noopener noreferrer" href="https://duckduckgo.com/?q=${encodeURIComponent(query)}">DuckDuckGo External</a>
       <a class="quick-chip" data-lux-external="1" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q=${encodeURIComponent(query)}">Google External</a>
-      <a class="quick-chip" data-lux-external="1" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(query)}">YouTube External</a>
     </div>
     ${instantCard}
     ${resultCards}
