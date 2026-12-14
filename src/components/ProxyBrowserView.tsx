@@ -699,12 +699,18 @@ export function ProxyBrowserView({
           {missingGateway ? (
             <div className="absolute inset-0 grid place-items-center p-6">
               <div className="max-w-md text-center space-y-3">
-                <h2 className="text-xl font-semibold">{heavyAdvisory?.appName} is unavailable</h2>
-                <p className="text-sm text-zinc-400">
-                  No live gateway is connected. This static version cannot
-                  {heavyAdvisory?.appName === 'Discord' ? ' load Discord messages.' : ' stream YouTube videos.'}
+                <h2 className="text-2xl font-semibold">{heavyAdvisory?.appName}</h2>
+                <p className="text-sm text-[var(--lux-muted)]">
+                  The proxy is offline. Open the official site directly in a new tab using your normal connection.
                 </p>
-                <button type="button" onClick={onOpenSettings} className="lux-btn-ghost rounded-xl px-4 py-2 text-sm">
+                <a
+                  href={/^https?:\/\//i.test(currentTab.targetUrl) ? currentTab.targetUrl : undefined}
+                  target="_blank" rel="noopener noreferrer"
+                  className="lux-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm"
+                >
+                  Open {heavyAdvisory?.appName} directly <ExternalLink size={15} />
+                </a>
+                <button type="button" onClick={onOpenSettings} className="block mx-auto text-xs text-[var(--lux-muted)] underline">
                   Connection settings
                 </button>
               </div>

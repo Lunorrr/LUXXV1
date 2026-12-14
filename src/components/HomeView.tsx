@@ -1,6 +1,9 @@
+import { isDirectShortcut } from '../utils/portalLogic';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ArrowUpRight,
+  Youtube,
   Bot,
   Clapperboard,
   Command,
@@ -39,7 +42,7 @@ interface HomeViewProps {
   onOpenPromo?: () => void;
 }
 
-const HERO_WORDMARK = 'Lux Unblocker';
+
 
 export function HomeView({
   gamesCount,
@@ -126,7 +129,7 @@ export function HomeView({
     focused &&
     !dropdownDismissed &&
     query.trim().length >= 2 &&
-    (suggestions.matchedGames.length > 0 || suggestions.matchedApps.length > 0);
+    !query.trim().includes("://");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,62 +171,25 @@ export function HomeView({
       className="relative flex-1 lux-enter flex flex-col items-center justify-center px-5 py-6 md:py-10"
     >
       <div className="relative z-10 w-full max-w-[740px] flex flex-col items-center -mt-2">
-        {/* Hand-Drawn 8-Bit Purple & Black Cat + LUX UNBLOCKER Emblem */}
-        <LuxCatLogo variant="hero" className="mb-3" />
-
-        {/* Crisp Brush Script Calligraphy Wordmark with Immediate Legibility & Flourish */}
-        <div className="relative w-full max-w-[660px] flex flex-col items-center justify-center mb-3 px-2">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -inset-x-10 -inset-y-2 rounded-full opacity-55 dark:opacity-75 blur-[46px]"
-            style={{
-              background:
-                'radial-gradient(ellipse 68% 58% at 50% 54%, color-mix(in srgb, var(--lux-accent) 62%, rgba(168, 85, 247, 0.55)), rgba(124, 58, 237, 0.28) 48%, transparent 74%)',
-            }}
-          />
-
-          <h1
-            className="lux-wordmark-write font-cursive relative select-none text-center text-[clamp(2.9rem,7.2vw,5rem)] leading-[1.08] font-normal tracking-[0.012em] text-transparent bg-clip-text bg-gradient-to-r from-[#1f1647] via-[#4c1d95] to-[var(--lux-accent)] dark:from-white dark:via-[#fcf7ff] dark:to-[#e9d5ff] px-3"
-          >
-            {HERO_WORDMARK}
-          </h1>
-
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 420 26"
-            className="w-[230px] sm:w-[300px] h-auto overflow-visible -mt-1 pointer-events-none select-none"
-          >
-            <defs>
-              <linearGradient id="luxFlourishGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="rgba(124,58,237,0.22)" />
-                <stop offset="45%" stopColor="var(--lux-accent)" />
-                <stop offset="85%" stopColor="#a855f7" />
-                <stop offset="100%" stopColor="rgba(255,255,255,0)" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M 12 16 C 120 4, 290 6, 408 14"
-              pathLength={1000}
-              fill="none"
-              stroke="url(#luxFlourishGrad)"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              className="lux-ink-stroke lux-wordmark-flourish"
-              style={
-                {
-                  '--draw-delay': '180ms',
-                  '--draw-dur': '580ms',
-                } as React.CSSProperties
-              }
-            />
+        <div className="lux-orbit" aria-hidden="true">
+          <svg viewBox="0 0 320 110" fill="none" className="absolute inset-0 w-full h-full">
+            <g transform="rotate(-12 160 55)" stroke="currentColor">
+              <ellipse cx="160" cy="55" rx="132" ry="25" opacity=".45"/>
+              <ellipse cx="160" cy="55" rx="109" ry="33" opacity=".2"/>
+              <circle cx="48" cy="42" r="3" fill="currentColor"/>
+              <circle cx="268" cy="69" r="2" fill="currentColor"/>
+            </g>
+            <path fill="currentColor" d="M79 17l2 8 8 2-8 2-2 8-2-8-8-2 8-2zm154 50 1 6 6 1-6 1-1 6-1-6-6-1 6-1z"/>
           </svg>
+          <LuxCatLogo variant="hero" showWordmarkText={false} className="relative" />
         </div>
+        <h1 className="lux-home-title">Lux <span>Unblocker</span></h1>
 
         {/* Sleek Frosted Command Bar */}
-        <div ref={searchBoxRef} className="relative w-full max-w-[540px] mb-3.5">
+        <div ref={searchBoxRef} className="relative w-full max-w-[620px] mb-5 z-20">
           <form
             onSubmit={handleSubmit}
-            className="lux-search-glow w-full h-11 rounded-2xl pl-4 pr-1.5 flex items-center gap-3"
+            className="lux-search-glow lux-home-search w-full h-14 rounded-2xl pl-5 pr-2 flex items-center gap-3"
           >
             <Search className="w-4 h-4 text-[var(--lux-muted)] shrink-0" />
 
@@ -245,7 +211,7 @@ export function HomeView({
                 setQuery(e.target.value);
                 setDropdownDismissed(false);
               }}
-              placeholder="Search anything..."
+              placeholder="Search games, apps or the web"
               className="relative z-10 w-full bg-transparent text-[13.5px] text-[var(--lux-text)] placeholder:text-[var(--lux-muted)] focus:outline-none py-0.5"
             />
 
@@ -276,7 +242,7 @@ export function HomeView({
             <button
               type="submit"
               aria-label="Submit search or URL"
-              className="w-8 h-8 rounded-xl bg-[var(--lux-accent-soft)] hover:bg-[var(--lux-accent)] hover:text-[var(--lux-accent-fg)] border border-[var(--lux-border)] hover:border-[var(--lux-border-strong)] text-[var(--lux-text)] flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[var(--lux-accent)]"
+              className="w-10 h-10 rounded-xl bg-[var(--lux-accent-soft)] hover:bg-[var(--lux-accent)] hover:text-[var(--lux-accent-fg)] border border-[var(--lux-border)] hover:border-[var(--lux-border-strong)] text-[var(--lux-text)] flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[var(--lux-accent)]"
             >
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -288,6 +254,14 @@ export function HomeView({
               aria-label="Instant launch suggestions"
               className="lux-command-dropdown absolute left-0 right-0 top-[calc(100%+8px)] z-40 rounded-2xl p-2 flex flex-col gap-0.5 max-h-[320px] overflow-y-auto"
             >
+              <a
+                href={'https://www.youtube.com/results?search_query=' + encodeURIComponent(query.trim())}
+                target="_blank" rel="noopener noreferrer"
+                onMouseDown={e => e.preventDefault()}
+                className="flex items-center gap-3 rounded-xl p-3 text-xs hover:bg-[var(--lux-accent-soft)]"
+              >
+                <Youtube size={18} color="#ff525d" /> Search YouTube directly <ArrowUpRight size={14} />
+              </a>
               {suggestions.matchedGames.map((g) => (
                 <button
                   key={g.id}
@@ -332,7 +306,8 @@ export function HomeView({
                   onClick={() => {
                     setDropdownDismissed(true);
                     setQuery('');
-                    if (onOpenApp) onOpenApp(app);
+                    if (isDirectShortcut(app.url)) window.open(app.url, '_blank', 'noopener,noreferrer');
+                    else if (onOpenApp) onOpenApp(app);
                     else onSubmitSearch(app.url);
                   }}
                   className="w-full rounded-xl px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-[var(--lux-accent-soft)] transition-colors cursor-pointer"
@@ -349,7 +324,7 @@ export function HomeView({
                     </div>
                   </div>
                   <span className="font-mono-tabular text-[10.5px] text-[var(--lux-muted)] shrink-0">
-                    App
+                    {isDirectShortcut(app.url) ? 'Direct ↗' : 'App'}
                   </span>
                 </button>
               ))}
@@ -393,25 +368,16 @@ export function HomeView({
           ))}
         </nav>
 
-        {/* Subtle Instant Prompt Bar */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[var(--lux-muted)]">
-          <span className="select-none mr-1 opacity-75">Try:</span>
-          {[
-            { label: 'YouTube', onClick: () => onSubmitSearch('https://www.youtube.com') },
-            { label: 'Discord', onClick: () => onSubmitSearch('https://discord.com/app') },
-            { label: 'GTA III', onClick: () => { setQuery('GTA'); setFocused(true); inputRef.current?.focus(); } },
-            { label: '500K+ Cinema', onClick: () => onNavigateTab('movies') },
-            { label: '3D Music Dome', onClick: () => onNavigateTab('music') },
-          ].map((tip) => (
-            <button
-              key={tip.label}
-              type="button"
-              onClick={tip.onClick}
-              className="rounded-lg px-2 py-0.5 border border-[var(--lux-border)] bg-[var(--lux-input-bg)] hover:border-[var(--lux-border-strong)] hover:text-[var(--lux-text)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {tip.label}
-            </button>
-          ))}
+        <div className="lux-direct">
+          <span>Open directly in a new tab</span>
+          <div className="flex flex-wrap justify-center gap-3">
+            <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">
+              <Youtube size={20} color="#ff525d" /> YouTube <ArrowUpRight size={14} />
+            </a>
+            <a href="https://discord.com/app" target="_blank" rel="noopener noreferrer">
+              <MessageSquare size={18} color="#9099ff" /> Discord <ArrowUpRight size={14} />
+            </a>
+          </div>
         </div>
 
         {/* Subtle Live Equalizer Strip When Audio Is Playing */}

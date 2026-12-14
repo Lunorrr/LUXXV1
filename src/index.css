@@ -836,3 +836,51 @@ input[type='range'].lux-slider::-webkit-slider-thumb:hover {
   will-change: transform, opacity;
 }
 
+
+.lux-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(320px, 86vw);
+  height: clamp(76px, 13vh, 110px);
+  color: var(--lux-accent);
+  background: radial-gradient(ellipse closest-side, var(--lux-accent-soft), transparent);
+}
+.lux-home-title {
+  font: 800 clamp(2.1rem, 5.6vw, 4.6rem)/1.08 var(--font-display);
+  letter-spacing: -.045em;
+  margin: 0 0 clamp(18px, 4vh, 34px);
+  color: var(--lux-text);
+}
+.lux-home-title span {
+  background: linear-gradient(110deg, var(--lux-text), var(--lux-accent) 95%);
+  background-clip: text;
+  color: transparent;
+}
+.lux-home-search {
+  box-shadow: 0 14px 60px -14px var(--lux-accent-soft), inset 0 1px var(--lux-border-strong);
+}
+.lux-home-search:focus-within { outline: 2px solid var(--lux-accent); outline-offset: 3px; }
+.lux-direct { margin-top: clamp(20px, 5vh, 42px); text-align:center; }
+.lux-direct > span {
+  display: block;
+  font: 500 10px/1.4 var(--font-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--lux-muted);
+  margin-bottom: 12px;
+}
+.lux-direct a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 11px clamp(10px, 2vw, 20px);
+  font-size: 13px;
+  font-weight: 650;
+  border: 1px solid var(--lux-border-strong);
+  border-radius: 14px;
+  background: linear-gradient(115deg, #ff41551a, transparent), var(--lux-input-bg);
+}
+.lux-direct a + a { background: linear-gradient(115deg, #757fff26, transparent), var(--lux-input-bg); }
+.lux-direct a:hover, .lux-direct a:focus-visible { border-color: var(--lux-accent); }

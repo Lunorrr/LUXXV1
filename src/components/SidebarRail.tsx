@@ -1,3 +1,4 @@
+import { isDirectShortcut } from '../utils/portalLogic';
 import React, { useRef } from 'react';
 import {
   Bot,
@@ -231,9 +232,14 @@ export function SidebarRail({
               <button
                 key={pin.id}
                 type="button"
-                title={pin.label}
-                aria-label={`Launch ${pin.label}`}
+                title={isDirectShortcut(pin.url) ? pin.label + ' - Open directly in a new tab' : pin.label}
+                aria-label={isDirectShortcut(pin.url) ? 'Open ' + pin.label + ' directly' : 'Launch ' + pin.label}
                 onClick={() => {
+                  if (isDirectShortcut(pin.url)) {
+                    window.open(pin.url, '_blank', 'noopener,noreferrer');
+                    onCloseMobile();
+                    return;
+                  }
                   onLaunchTile({
                     id: pin.id,
                     label: pin.label,
@@ -242,9 +248,10 @@ export function SidebarRail({
                   });
                   onCloseMobile();
                 }}
-                className="h-11 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] hover:bg-black/[0.08] dark:hover:bg-white/[0.12] border border-[var(--lux-border)] hover:border-[var(--lux-border-strong)] flex items-center justify-center transition-all cursor-pointer shadow-[inset_0_1px_0_var(--lux-glass-highlight)] backdrop-blur-md"
+                className="relative h-11 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] hover:bg-black/[0.08] dark:hover:bg-white/[0.12] border border-[var(--lux-border)] hover:border-[var(--lux-border-strong)] flex items-center justify-center transition-all cursor-pointer shadow-[inset_0_1px_0_var(--lux-glass-highlight)] backdrop-blur-md"
               >
                 {pin.renderIcon()}
+                {isDirectShortcut(pin.url) && <span className="absolute right-1 top-0 text-xs opacity-65" aria-hidden="true">↗</span>}
               </button>
             ))}
 

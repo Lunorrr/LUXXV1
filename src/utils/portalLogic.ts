@@ -1,5 +1,9 @@
 import type { ProxyEngineType, SearchEngineType } from './proxyEngine';
 
+export function isDirectShortcut(url: string): boolean {
+  return url === 'https://www.youtube.com' || url === 'https://discord.com/app';
+}
+
 export type PortalTab =
   | 'home'
   | 'apps'
