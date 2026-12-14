@@ -250,7 +250,7 @@ export function ProxyBrowserView({
       setFrameTimedOut(false);
       setLoading(false);
       setRouteHealth(directYouTubeEmbedUrl ? 'connected' : 'ready');
-      setRouteLabel(directYouTubeEmbedUrl ? 'YouTube CDN Embed' : 'Direct Frame · CDN');
+      setRouteLabel(directYouTubeEmbedUrl ? 'YouTube CDN Embed' : 'Direct Frame');
       return;
     }
 
@@ -296,6 +296,7 @@ export function ProxyBrowserView({
     }
 
     let cancelled = false;
+    const navigation = new AbortController();
 
     async function loadViaRelayFailover() {
       setLoading(true);
@@ -314,6 +315,7 @@ export function ProxyBrowserView({
         DEFAULT_RELAY_TIMEOUT_MS,
         {
           includeBuiltinBackend: transportStatus.builtinRelayOnline,
+          signal: navigation.signal,
           cloudNodes,
         },
       );
@@ -341,10 +343,17 @@ export function ProxyBrowserView({
       setLoading(false);
     }
 
-    loadViaRelayFailover();
+    void loadViaRelayFailover().catch((error) => {
+      if (cancelled) return;
+      setRelayError(error instanceof Error ? error.message : 'Unable to load page');
+      setRouteHealth('needs-backend');
+      setRouteLabel('Load failed');
+      setLoading(false);
+    });
 
     return () => {
       cancelled = true;
+      navigation.abort();
       revokeBlob();
     };
   }, [
@@ -894,6 +903,7 @@ export function ProxyBrowserView({
               <iframe
                 key={`${currentTab.id}-${activeIframeSrc}-${reloadNonce}`}
                 src={activeIframeSrc}
+                sandbox={activeIframeSrc === blobFrameUrl ? 'allow-scripts allow-forms allow-popups allow-presentation' : undefined}
                 title={currentTab.title}
                 onLoad={(ev) => {
                   setLoading(false);
@@ -921,10 +931,19 @@ export function ProxyBrowserView({
               )}
             </>
           ) : (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="text-xs font-mono-tabular text-[#9690b2]">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
+              <span role="status" className="text-xs font-mono-tabular text-[#9690b2]">
                 Routing {currentTab.title}...
               </span>
+              {directRoute.useRelayFailover && /^https?:\/\//i.test(currentTab.targetUrl) && (
+                <button
+                  type="button"
+                  onClick={() => setDirectFrameUrl(currentTab.targetUrl)}
+                  className="lux-btn-ghost rounded-xl px-4 py-2 text-xs cursor-pointer"
+                >
+                  Load directly without proxy
+                </button>
+              )}
             </div>
           )}
         </div>

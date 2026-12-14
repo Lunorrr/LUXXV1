@@ -1,3 +1,5 @@
+import { gzipSync } from 'node:zlib';
+
 export interface StandaloneSvgBundleInput {
   title?: string;
   cssText: string;
@@ -111,16 +113,12 @@ export function wrapHtmlInStandaloneSvg(htmlDocument: string, title = 'Lux Unblo
 `;
 }
 
-/**
- * Single-pass Base64 packager for production luxv2.svg:
- * Avoids double-Base64 bloat while keeping JS/CSS strictly lossless inside CDATA.
- */
 export function buildSelfContainedAppSvg(input: StandaloneSvgBundleInput): string {
   const title = sanitizeXmlText(input.title?.trim() || 'Lux Unblocker');
   const fontHref = input.fontHref?.trim() || DEFAULT_FONT_HREF;
   const safeCss = input.cssText.replace(/<\/style/gi, '<\\/style');
   const cssB64 = toUtf8Base64(safeCss);
-  const jsB64 = toUtf8Base64(input.jsCode);
+  const jsB64 = gzipSync(input.jsCode, { level: 9 }).toString("base64");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="background:#050506;">
@@ -132,8 +130,9 @@ export function buildSelfContainedAppSvg(input: StandaloneSvgBundleInput): strin
     </div>
   </foreignObject>
   <script type="application/ecmascript"><![CDATA[
-    (function () {
+    (async function () {
       function b64ToBytes(b64) {
+        if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64);
         var bin = atob(b64);
         var bytes = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -153,20 +152,21 @@ export function buildSelfContainedAppSvg(input: StandaloneSvgBundleInput): strin
         + JSON.stringify(hostOrigin).split('<').join('\\\\u003c')
         + ';';
       var cssText = new TextDecoder('utf-8').decode(b64ToBytes("${cssB64}"));
-      var jsBytes = b64ToBytes("${jsB64}");
-      var jsBlobUrl = URL.createObjectURL(new Blob([jsBytes], { type: 'text/javascript;charset=utf-8' }));
+      var compressed = b64ToBytes("${jsB64}");
+      var stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+      var jsBlobUrl = URL.createObjectURL(new Blob([await new Response(stream).blob()], { type: 'text/javascript;charset=utf-8' }));
       var html = '<!doctype html><html lang="en"><head>'
         + '<meta charset="UTF-8" />'
         + '<meta name="viewport" content="width=device-width, initial-scale=1.0" />'
         + '<title>${title}</title>'
         + '<link rel="preconnect" href="https://fonts.googleapis.com" />'
         + '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />'
-        + '<link href="${fontHref}" rel="stylesheet" />'
+        + '<link href="${fontHref}" rel="stylesheet" media="print" onload="this.media=&quot;all&quot;" />'
         + '<style>' + cssText + '</style>'
         + '</head><body style="background:#000000;color:#f8faff;">'
         + '<div id="root"></div>'
         + '<script>' + runtimeGlobals + '<' + '/script>'
-        + '<script type="module" src="' + jsBlobUrl + '"><' + '/script>'
+        + '<script type="module" src="' + jsBlobUrl + '" onload="window.URL.revokeObjectURL(this.src)"><' + '/script>'
         + '</body></html>';
       var frame = document.getElementById('lux-svg-host');
       if (!frame) return;
@@ -175,7 +175,11 @@ export function buildSelfContainedAppSvg(input: StandaloneSvgBundleInput): strin
       } else {
         frame.src = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
       }
-    })();
+    })().catch(function (error) {
+      console.error(error);
+      document.getElementById('lux-svg-host').srcdoc =
+        '<body style="background:#050506;color:white">Unable to start Lux. Try an updated browser with gzip decompression support.</body>';
+    });
   ]]></script>
 </svg>
 `;

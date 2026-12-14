@@ -171,6 +171,7 @@ export function InteractiveBackdrop({
     rebuild();
     if (reducedMotion) return;
 
+    let lastMovement = -Infinity;
     const onPointerMove = (ev: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       const nx = ev.clientX - rect.left;
@@ -181,6 +182,7 @@ export function InteractiveBackdrop({
       }
       pointer.x = nx;
       pointer.y = ny;
+      lastMovement = performance.now();
       pointer.active = true;
     };
 
@@ -215,7 +217,7 @@ export function InteractiveBackdrop({
         return;
       }
 
-      const minIntervalMs = pointer.active ? 16 : 66;
+      const minIntervalMs = nowMs - lastMovement < 500 ? 16 : 66;
       const elapsed = nowMs - lastDrawMs;
       if (elapsed < minIntervalMs) {
         rafId = window.requestAnimationFrame(tick);

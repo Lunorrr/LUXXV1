@@ -199,3 +199,36 @@ test('extractRemoteGatewayOrigin detects bare Lux server origins and /gw endpoin
   assert.equal(extractRemoteGatewayOrigin('/api/proxy?url={url}'), '');
 });
 
+
+test('public JSON fallback wins against a stalled response body and stops it', async (t) => {
+  const { fetchProxiedPageHtml } = await import('./proxyEngine');
+  let aborted = false;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('/get?')) return Response.json({ contents: '<html><body>fallback</body></html>' });
+    return new Response(new ReadableStream({
+      start(controller) {
+        init.signal!.addEventListener('abort', () => {
+          aborted = true;
+          controller.error(init.signal!.reason);
+        });
+      },
+    }));
+  });
+  const result = await fetchProxiedPageHtml('https://example.com', '', 150, { includeBuiltinBackend: false });
+  assert.match(result.html, /fallback/);
+  assert.equal(aborted, true);
+  assert.equal(result.attempts.length, 1);
+});
+
+test('leaving a configured relay cancels navigation without contacting public providers', async (t) => {
+  const { fetchProxiedPageHtml } = await import('./proxyEngine');
+  const navigation = new AbortController();
+  const requests = t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))));
+  const pending = fetchProxiedPageHtml('https://example.com', 'https://relay.example/?url={url}', 200, {
+    signal: navigation.signal, includeBuiltinBackend: false,
+  });
+  navigation.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(requests.mock.callCount(), 1);
+});

@@ -447,12 +447,12 @@ export function buildYouTubeStaticHtml(
 </html>`;
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 3500): Promise<T | null> {
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 3500, signal?: AbortSignal): Promise<T | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
-      signal: ctrl.signal,
+      signal: signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal,
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return null;
@@ -464,7 +464,7 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 3500): Promise<T
   }
 }
 
-export async function queryCorsNativeSearch(query: string): Promise<StaticSearchPayload> {
+export async function queryCorsNativeSearch(query: string, signal?: AbortSignal): Promise<StaticSearchPayload> {
   const trimmed = query.trim();
   if (!trimmed) return { instantAnswer: null, items: [] };
 
@@ -477,22 +477,22 @@ export async function queryCorsNativeSearch(query: string): Promise<StaticSearch
   const [wikiData, hnData, ghData, archiveData, ddgData] = await Promise.all([
     fetchJsonWithTimeout<{
       query?: { search?: Array<{ title?: string; snippet?: string }> };
-    }>(wikiUrl),
+    }>(wikiUrl, 1800, signal),
     fetchJsonWithTimeout<{
       hits?: Array<{ title?: string; url?: string; objectID?: string; author?: string; num_comments?: number }>;
-    }>(hnUrl),
+    }>(hnUrl, 1800, signal),
     fetchJsonWithTimeout<{
       items?: Array<{ full_name?: string; html_url?: string; description?: string }>;
-    }>(ghUrl),
+    }>(ghUrl, 1800, signal),
     fetchJsonWithTimeout<{
       response?: { docs?: Array<{ identifier?: string; title?: string; description?: string | string[] }> };
-    }>(archiveUrl),
+    }>(archiveUrl, 1800, signal),
     fetchJsonWithTimeout<{
       Heading?: string;
       AbstractText?: string;
       AbstractURL?: string;
       AbstractSource?: string;
-    }>(ddgUrl, 2500),
+    }>(ddgUrl, 1800, signal),
   ]);
 
   const instantAnswer: StaticSearchInstantAnswer | null =
@@ -575,8 +575,8 @@ export async function queryCorsNativeSearch(query: string): Promise<StaticSearch
   return { instantAnswer, items };
 }
 
-export async function fetchStaticWebSearchHtml(query: string, sourceUrl: string): Promise<string> {
-  const payload = await queryCorsNativeSearch(query);
+export async function fetchStaticWebSearchHtml(query: string, sourceUrl: string, signal?: AbortSignal): Promise<string> {
+  const payload = await queryCorsNativeSearch(query, signal);
   return buildStaticSearchResultsHtml(query, payload, {
     sourceUrl,
     engineLabel: 'Lux CDN Search',
@@ -587,12 +587,13 @@ export async function fetchStaticWikipediaHtml(
   lang: string,
   title: string,
   originalUrl: string,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 3800);
   try {
     const apiUrl = `https://${encodeURIComponent(lang)}.wikipedia.org/api/rest_v1/page/html/${encodeURIComponent(title)}`;
-    const res = await fetch(apiUrl, { signal: ctrl.signal });
+    const res = await fetch(apiUrl, { signal: signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal });
     if (!res.ok) return null;
     const rawHtml = await res.text();
     if (!rawHtml.trim()) return null;

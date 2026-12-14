@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -58,9 +59,9 @@ test('buildSelfContainedAppSvg encodes CSS and JS in a single Base64 pass', () =
   assert.ok(svg.includes('window.__LUX_HOST_HREF__='));
   assert.ok(svg.includes('window.__LUX_HOST_ORIGIN__='));
   assert.ok(!svg.includes('</style> */'));
-  const jsMatch = svg.match(/var jsBytes = b64ToBytes\("([A-Za-z0-9+/=]+)"\);/);
+  const jsMatch = svg.match(/var compressed = b64ToBytes\("([A-Za-z0-9+/=]+)"\);/);
   assert.ok(jsMatch);
-  assert.equal(Buffer.from(jsMatch[1], 'base64').toString('utf8'), js);
+  assert.equal(gunzipSync(Buffer.from(jsMatch[1], 'base64')).toString('utf8'), js);
 
   const cdataMatch = svg.match(/<!\[CDATA\[([\s\S]*?)\]\]>/);
   assert.ok(cdataMatch, 'CDATA script should exist');

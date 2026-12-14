@@ -788,6 +788,7 @@ export async function fetchProxiedPageHtml(
   options?: {
     includeBuiltinBackend?: boolean;
     cloudNodes?: CloudProxyNode[];
+    signal?: AbortSignal;
   },
 ): Promise<{
   ok: boolean;
@@ -820,14 +821,20 @@ export async function fetchProxiedPageHtml(
       ? candidates.filter((c) => c.id === 'custom-relay' || c.id.startsWith('cloud-'))
       : candidates;
 
-  for (const candidate of activeCandidates) {
+  async function tryRelay(candidate: typeof activeCandidates[number], signal = options?.signal,
+    timeout = timeoutPerEndpointMs) {
     const started = Date.now();
+    signal?.throwIfAborted();
+    const ctrl = new AbortController();
+    const abort = () => ctrl.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, timeout);
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutPerEndpointMs);
       const res = await fetch(candidate.url, { signal: ctrl.signal });
-      clearTimeout(timer);
-      const latencyMs = Date.now() - started;
+      let latencyMs = Date.now() - started;
+      if (!res.ok || (candidate.requireHeader && res.headers.get('X-Lux-Proxy') !== '1')) {
+        void res.body?.cancel().catch(() => {});
+      }
 
       if (candidate.requireHeader && res.headers.get('X-Lux-Proxy') !== '1') {
         attempts.push({
@@ -837,17 +844,19 @@ export async function fetchProxiedPageHtml(
           latencyMs,
           reason: 'Static host without backend relay',
         });
-        continue;
+        return null;
       }
 
       if (!res.ok) {
         const reason = `HTTP ${res.status}`;
         attempts.push({ label: candidate.label, ok: false, status: res.status, latencyMs, reason });
         lastError = `${candidate.label} returned ${reason}`;
-        continue;
+        return null;
       }
 
       let text = await res.text();
+      signal?.throwIfAborted();
+      latencyMs = Date.now() - started;
       if (candidate.url.includes('api.allorigins.win/get')) {
         try {
           const wrapped = JSON.parse(text) as { contents?: string };
@@ -862,7 +871,7 @@ export async function fetchProxiedPageHtml(
         const reason = 'Empty response body';
         attempts.push({ label: candidate.label, ok: false, status: res.status, latencyMs, reason });
         lastError = `${candidate.label} returned an empty response`;
-        continue;
+        return null;
       }
 
       const finalUrl = res.headers.get('X-Lux-Final-Url') || targetUrl;
@@ -873,27 +882,70 @@ export async function fetchProxiedPageHtml(
         finalUrl,
         via: candidate.label,
         latencyMs,
-        speedState: latencyMs <= 700 ? 'connected' : 'slow',
+        speedState: classifyLatencyState(latencyMs),
         attempts,
       };
     } catch (err) {
       const latencyMs = Date.now() - started;
       const reason =
         err instanceof Error && err.name === 'AbortError'
-          ? `Timed out (${timeoutPerEndpointMs}ms)`
+          ? `Timed out (${timeout}ms)`
           : err instanceof Error
             ? err.message
             : 'Blocked or unreachable';
+      signal?.throwIfAborted();
       attempts.push({ label: candidate.label, ok: false, latencyMs, reason });
       lastError = `${candidate.label}: ${reason}`;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
     }
   }
 
+
+  // Finish configured routes before sharing the URL with the public provider.
+  const publicRoutes = [];
+  for (const candidate of activeCandidates) {
+    if (candidate.id === 'allorigins' || candidate.id === 'allorigins-json') {
+      publicRoutes.push(candidate);
+      continue;
+    }
+    const result = await tryRelay(candidate);
+    if (result) return result;
+  }
+
+  if (publicRoutes.length) {
+    // Both formats use the same provider. Allow slow first bytes without
+    // making the JSON fallback wait for the entire raw request timeout.
+    const race = new AbortController();
+    const signal = options?.signal ? AbortSignal.any([options.signal, race.signal]) : race.signal;
+    const timeout = timeoutPerEndpointMs === DEFAULT_RELAY_TIMEOUT_MS ? 4500 : timeoutPerEndpointMs;
+    let startBackup!: () => void;
+    const backupReady = new Promise<void>(resolve => { startBackup = resolve; });
+    const timer = setTimeout(startBackup, Math.min(850, timeout / 2));
+    try {
+      return await Promise.any(publicRoutes.map(async (candidate, index) => {
+        if (index) await backupReady;
+        const result = await tryRelay(candidate, signal, timeout);
+        if (result) return result;
+        startBackup();
+        throw new Error('Relay unavailable');
+      }));
+    } catch {
+      options?.signal?.throwIfAborted();
+    } finally {
+      race.abort();
+      clearTimeout(timer);
+      startBackup();
+    }
+  }
+
+  options?.signal?.throwIfAborted();
   if (ytTarget) {
     const started = Date.now();
     const items =
       ytTarget.kind === 'search' && ytTarget.query
-        ? (await queryCorsNativeSearch(ytTarget.query)).items
+        ? (await queryCorsNativeSearch(ytTarget.query, options?.signal)).items
         : [];
     const html = buildYouTubeStaticHtml(ytTarget, items);
     const latencyMs = Math.max(1, Date.now() - started);
@@ -911,7 +963,7 @@ export async function fetchProxiedPageHtml(
 
   if (wikiTarget) {
     const started = Date.now();
-    const wikiHtml = await fetchStaticWikipediaHtml(wikiTarget.lang, wikiTarget.title, targetUrl);
+    const wikiHtml = await fetchStaticWikipediaHtml(wikiTarget.lang, wikiTarget.title, targetUrl, options?.signal);
     if (wikiHtml) {
       const latencyMs = Math.max(1, Date.now() - started);
       attempts.push({ label: 'Wikipedia CDN API', ok: true, status: 200, latencyMs });
@@ -930,7 +982,7 @@ export async function fetchProxiedPageHtml(
   if (searchQuery) {
     const started = Date.now();
     try {
-      const searchHtml = await fetchStaticWebSearchHtml(searchQuery, targetUrl);
+      const searchHtml = await fetchStaticWebSearchHtml(searchQuery, targetUrl, options?.signal);
       const latencyMs = Math.max(1, Date.now() - started);
       attempts.push({ label: 'Lux CDN Search', ok: true, status: 200, latencyMs });
       return {

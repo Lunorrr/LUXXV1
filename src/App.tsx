@@ -1505,7 +1505,7 @@ function LuxPortalShell() {
       }`}
     >
       <InteractiveBackdrop
-        paused={welcomeOpen}
+        paused={welcomeOpen || ['browser', 'player', 'movies', 'winvm'].includes(activeTab)}
         waveStyle={theme.waveStyle}
         waveSpeed={theme.waveSpeed}
         showConstellation={theme.showConstellation}
