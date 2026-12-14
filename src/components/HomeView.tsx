@@ -397,7 +397,8 @@ export function HomeView({
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[var(--lux-muted)]">
           <span className="select-none mr-1 opacity-75">Try:</span>
           {[
-            { label: 'youtube.com', onClick: () => onSubmitSearch('https://www.youtube.com') },
+            { label: 'YouTube', onClick: () => onSubmitSearch('https://www.youtube.com') },
+            { label: 'Discord', onClick: () => onSubmitSearch('https://discord.com/app') },
             { label: 'GTA III', onClick: () => { setQuery('GTA'); setFocused(true); inputRef.current?.focus(); } },
             { label: '500K+ Cinema', onClick: () => onNavigateTab('movies') },
             { label: '3D Music Dome', onClick: () => onNavigateTab('music') },

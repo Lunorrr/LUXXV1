@@ -51,12 +51,12 @@ export function FooterBar({
             className="inline-flex items-center gap-1.5 sm:gap-2 hover:text-[var(--lux-text)] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--lux-accent)] rounded truncate"
           >
             <span aria-hidden="true" className={`w-1.5 h-1.5 shrink-0 rounded-full ${dotColor}`} />
-            <span>Gateway: {statusLabel}</span>
+            <span>Portal: {statusLabel}</span>
           </button>
         ) : (
           <span className="inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap truncate">
             <span aria-hidden="true" className={`w-1.5 h-1.5 shrink-0 rounded-full ${dotColor}`} />
-            <span>Gateway: {statusLabel}</span>
+            <span>Portal: {statusLabel}</span>
           </span>
         )}
 

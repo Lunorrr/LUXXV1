@@ -35,7 +35,6 @@ import {
   type SearchEngineType,
   type TransportStatus,
 } from '../utils/proxyEngine';
-import { extractYouTubeTarget } from '../utils/staticSearchEngine';
 
 export interface BrowserTabItem {
   id: string;
@@ -217,25 +216,15 @@ export function ProxyBrowserView({
       })
     : { frameUrl: '', routedMode: proxyEngine, usesServiceWorker: false, useRelayFailover: true };
 
-  const ytTarget = currentTab ? extractYouTubeTarget(currentTab.targetUrl) : null;
-  const isYouTubeStaticHandled = Boolean(ytTarget);
-  const directYouTubeEmbedUrl =
-    !hasLiveInteractiveProxy &&
-    !forceRelayForHeavyApp &&
-    directRoute.useRelayFailover &&
-    ytTarget?.kind === 'watch' &&
-    ytTarget.videoId
-      ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytTarget.videoId)}?autoplay=1&rel=0&modestbranding=1`
-      : '';
-
-  const effectiveFrameOverrideUrl = directFrameUrl || directYouTubeEmbedUrl;
+  const proxyOnly = heavyAdvisory?.appName === 'YouTube' || heavyAdvisory?.appName === 'Discord';
+  const effectiveFrameOverrideUrl = proxyOnly ? '' : directFrameUrl;
+  const missingGateway = proxyOnly && (directRoute.useRelayFailover || !directRoute.frameUrl);
 
   const showDirectLaunchAdvisory = Boolean(
-    heavyAdvisory &&
-      !isYouTubeStaticHandled &&
+    missingGateway || (!proxyOnly && heavyAdvisory &&
       !hasLiveInteractiveProxy &&
       !forceRelayForHeavyApp &&
-      !directFrameUrl,
+      !directFrameUrl),
   );
 
   useEffect(() => {
@@ -249,8 +238,8 @@ export function ProxyBrowserView({
       setAttempts([]);
       setFrameTimedOut(false);
       setLoading(false);
-      setRouteHealth(directYouTubeEmbedUrl ? 'connected' : 'ready');
-      setRouteLabel(directYouTubeEmbedUrl ? 'YouTube CDN Embed' : 'Direct Frame');
+      setRouteHealth('ready');
+      setRouteLabel('Direct Frame');
       return;
     }
 
@@ -263,7 +252,7 @@ export function ProxyBrowserView({
       setFrameTimedOut(false);
       setLoading(false);
       setRouteHealth('needs-backend');
-      setRouteLabel('Proxy Host Recommended');
+      setRouteLabel(missingGateway ? 'No live connection' : 'Proxy Host Recommended');
       return;
     }
 
@@ -370,7 +359,7 @@ export function ProxyBrowserView({
     directRoute.frameUrl,
     showDirectLaunchAdvisory,
     effectiveFrameOverrideUrl,
-    directYouTubeEmbedUrl,
+    missingGateway,
     reloadNonce,
     revokeBlob,
   ]);
@@ -707,7 +696,20 @@ export function ProxyBrowserView({
 
         {/* Non-Blocking Live Proxy Viewport */}
         <div className="relative flex-1 min-h-[500px] bg-black/80">
-          {showDirectLaunchAdvisory && heavyAdvisory ? (
+          {missingGateway ? (
+            <div className="absolute inset-0 grid place-items-center p-6">
+              <div className="max-w-md text-center space-y-3">
+                <h2 className="text-xl font-semibold">{heavyAdvisory?.appName} is unavailable</h2>
+                <p className="text-sm text-zinc-400">
+                  No live gateway is connected. This static version cannot
+                  {heavyAdvisory?.appName === 'Discord' ? ' load Discord messages.' : ' stream YouTube videos.'}
+                </p>
+                <button type="button" onClick={onOpenSettings} className="lux-btn-ghost rounded-xl px-4 py-2 text-sm">
+                  Connection settings
+                </button>
+              </div>
+            </div>
+          ) : showDirectLaunchAdvisory && heavyAdvisory ? (
             <div className="flex flex-col items-center justify-center p-5 sm:p-8 min-h-[500px]">
               <div className="lux-card w-full max-w-[600px] rounded-2xl p-6 flex flex-col gap-5">
                 <div className="flex items-start gap-3">

@@ -6,13 +6,10 @@ import {
   resolveSafePortalOrigin,
 } from './runtimeEnv';
 import {
-  buildYouTubeStaticHtml,
   extractSearchQueryFromUrl,
   extractWikipediaTarget,
-  extractYouTubeTarget,
   fetchStaticWebSearchHtml,
   fetchStaticWikipediaHtml,
-  queryCorsNativeSearch,
 } from './staticSearchEngine';
 
 export type ProxyEngineType = 'cors-rewriter' | 'scramjet' | 'ultraviolet' | 'custom';
@@ -146,7 +143,7 @@ const HEAVY_APP_SIGNATURES: Array<{
   reason: string;
 }> = [
   {
-    pattern: /(^|\.)discord\.com$/i,
+    pattern: /(^|\.)discord(?:app)?\.com$|(^|\.)discord\.gg$/i,
     appName: 'Discord',
     reason:
       'Discord uses persistent WebSockets, OAuth tokens, and strict frame isolation that static relays cannot emulate.',
@@ -170,7 +167,7 @@ const HEAVY_APP_SIGNATURES: Array<{
       'Cloud streaming relies on WebRTC peer tunnels and dedicated origin cookies that require a live proxy or dedicated window.',
   },
   {
-    pattern: /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i,
+    pattern: /(^|\.)youtube(?:-nocookie)?\.com$|(^|\.)youtu\.be$/i,
     appName: 'YouTube',
     reason:
       'YouTube enforces strict media origin checks and dynamic player scripts that load most reliably through a live proxy or cloaked window.',
@@ -809,13 +806,19 @@ export async function fetchProxiedPageHtml(
   const attempts: RelayAttemptDiagnostic[] = [];
   let lastError = 'All configured relays timed out or blocked this destination.';
 
-  const ytTarget = extractYouTubeTarget(targetUrl);
+  const app = classifyTargetLaunchability(targetUrl)?.appName;
+  if (app === 'YouTube' || app === 'Discord') {
+    return {
+      ok: false, html: '', finalUrl: targetUrl, via: 'none', latencyMs: 0,
+      speedState: 'needs-backend', attempts, error: app + ' requires a live gateway.',
+    };
+  }
   const wikiTarget = extractWikipediaTarget(targetUrl);
   const searchQuery = extractSearchQueryFromUrl(targetUrl);
-  const hasStaticNativeFallback = Boolean(ytTarget || wikiTarget || searchQuery);
+  const hasStaticNativeFallback = Boolean(wikiTarget || searchQuery);
 
   // On static CDN hosts, try configured custom/cloud relays first; skip hanging public CORS proxies when
-  // a fast CORS-native search/Wikipedia/YouTube path is available.
+  // a fast CORS-native search/Wikipedia path is available.
   const activeCandidates =
     !includeBuiltinBackend && hasStaticNativeFallback
       ? candidates.filter((c) => c.id === 'custom-relay' || c.id.startsWith('cloud-'))
@@ -941,26 +944,6 @@ export async function fetchProxiedPageHtml(
   }
 
   options?.signal?.throwIfAborted();
-  if (ytTarget) {
-    const started = Date.now();
-    const items =
-      ytTarget.kind === 'search' && ytTarget.query
-        ? (await queryCorsNativeSearch(ytTarget.query, options?.signal)).items
-        : [];
-    const html = buildYouTubeStaticHtml(ytTarget, items);
-    const latencyMs = Math.max(1, Date.now() - started);
-    attempts.push({ label: 'YouTube Direct CDN', ok: true, status: 200, latencyMs });
-    return {
-      ok: true,
-      html,
-      finalUrl: targetUrl,
-      via: ytTarget.videoId ? 'YouTube CDN Embed' : 'YouTube CDN Search',
-      latencyMs,
-      speedState: 'connected',
-      attempts,
-    };
-  }
-
   if (wikiTarget) {
     const started = Date.now();
     const wikiHtml = await fetchStaticWikipediaHtml(wikiTarget.lang, wikiTarget.title, targetUrl, options?.signal);

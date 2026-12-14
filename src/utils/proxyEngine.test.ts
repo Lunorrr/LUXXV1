@@ -232,3 +232,15 @@ test('leaving a configured relay cancels navigation without contacting public pr
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(requests.mock.callCount(), 1);
 });
+
+test('static app routes never report a local placeholder as a live connection', async (t) => {
+  const { fetchProxiedPageHtml } = await import('./proxyEngine');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('unexpected'));
+  for (const url of ['https://www.youtube.com', 'https://youtu.be/12345678901', 'https://discord.com/app', 'https://discord.gg/test']) {
+    const result = await fetchProxiedPageHtml(url, '', 50, { includeBuiltinBackend: false });
+    assert.equal(result.ok, false);
+    assert.equal(result.speedState, 'needs-backend');
+    assert.equal(result.html, '');
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
